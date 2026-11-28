@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="AudioLibrary" format=3 uid="uid://bsxsd5hkapv4l"]
+
+[ext_resource type="Script" uid="uid://b4e3y5mqgcb7y" path="res://scripts/music.gd" id="1_06kve"]
+[ext_resource type="Script" uid="uid://csbfdp27g53sv" path="res://scripts/audio_library.gd" id="1_i1225"]
+[ext_resource type="Script" uid="uid://d07f15qj6euyv" path="res://scripts/sfx.gd" id="2_06kve"]
+
+[sub_resource type="Resource" id="Resource_1bvp3"]
+script = ExtResource("2_06kve")
+tag = "wow"
+metadata/_custom_type_script = "uid://d07f15qj6euyv"
+
+[sub_resource type="Resource" id="Resource_lquwl"]
+script = ExtResource("2_06kve")
+tag = "kick"
+metadata/_custom_type_script = "uid://d07f15qj6euyv"
+
+[sub_resource type="Resource" id="Resource_7mycd"]
+script = ExtResource("2_06kve")
+tag = "snare-hit"
+metadata/_custom_type_script = "uid://d07f15qj6euyv"
+
+[resource]
+script = ExtResource("1_i1225")
+sound_effects = Array[ExtResource("2_06kve")]([SubResource("Resource_1bvp3"), SubResource("Resource_lquwl"), SubResource("Resource_7mycd")])
+metadata/_custom_type_script = "uid://csbfdp27g53sv"

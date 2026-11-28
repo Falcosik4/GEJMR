@@ -1,0 +1,32 @@
+[gd_scene format=3 uid="uid://begket8t14t8q"]
+
+[ext_resource type="Script" uid="uid://dtahkj8gqtroh" path="res://scripts/main.gd" id="1_sugp2"]
+[ext_resource type="Script" uid="uid://qla6n8h5nuie" path="res://thing.gd" id="2_0wfyh"]
+
+[node name="Main" type="Node3D" unique_id=503432556]
+script = ExtResource("1_sugp2")
+
+[node name="thing" type="Node3D" parent="." unique_id=993310700]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.018092632, 0, -0.025260448)
+script = ExtResource("2_0wfyh")
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1348731887]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.64734626)
+
+[node name="Control" type="Control" parent="." unique_id=1945820208]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="HSlider" type="HSlider" parent="Control" unique_id=1582539259]
+layout_mode = 0
+offset_left = 425.0
+offset_top = 264.0
+offset_right = 803.0
+offset_bottom = 329.0
+max_value = 1.0
+step = 0.01
+value = 1.0

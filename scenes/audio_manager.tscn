@@ -1,0 +1,13 @@
+[gd_scene format=3 uid="uid://b3jgottx3wi3u"]
+
+[ext_resource type="Script" uid="uid://bdxh7qypim4co" path="res://scripts/audio_manager.gd" id="1_8qd8g"]
+[ext_resource type="Resource" uid="uid://c3poo3ancif5n" path="res://resources/test_audio_library.tres" id="2_liach"]
+
+[sub_resource type="AudioStreamPolyphonic" id="AudioStreamPolyphonic_fceot"]
+
+[node name="AudioManager" type="Node" unique_id=1351915469]
+script = ExtResource("1_8qd8g")
+audio_library = ExtResource("2_liach")
+
+[node name="SFX" type="AudioStreamPlayer2D" parent="." unique_id=558880531]
+stream = SubResource("AudioStreamPolyphonic_fceot")
