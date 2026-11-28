@@ -1,12 +1,103 @@
-# Template notes
+# G.E.J.M.R.™ Game Jam Template
 
-This is the ultimate G.E.J.M.R.™ template project for game jams made in Godot.
+A small, opinionated Godot template for game jams.
 
-## Controls
+## Managers
 
-- `Play` in the main menu loads `res://scenes/main.tscn`.
-- `Esc` opens/closes the in-game pause menu; it also closes an open settings panel first.
-- `F10` opens `res://scenes/audio_test.tscn` from anywhere.
-- `AudioManager` is autoloaded and contains no UI.
-- `GameManager` auto-adds `res://scenes/pause_menu.tscn`; do not instance it manually in game scenes.
-- Sound settings live in `res://scenes/settings_panel.tscn` and are instanced by both menus.
+The public APIs are documented directly in GDScript with Godot `##` doc
+comments. Hover exported properties in the Inspector or open the scripts in the
+Script Editor to read the documentation. Underscore-prefixed functions are
+implementation details.
+
+| Autoload | Source | Responsibility |
+| --- | --- | --- |
+| `AudioManager` | `scenes/audio_manager.tscn` → `scripts/audio_manager.gd` | Tagged SFX playback, positional SFX, crossfading BGM, bus volumes, and settings persistence. Contains no UI. |
+| `GameManager` | `scripts/game_manager.gd` | Menu/play/pause state, global shortcuts, scene transitions, and the shared pause menu. |
+
+Both are registered in `project.godot` under `[autoload]` and are available
+from any script without `preload()` or `instance()`.
+
+### GameManager API
+
+| Member | Use |
+| --- | --- |
+| `State.MENU`, `State.PLAYING`, `State.PAUSED` | Values reported by `state` and `state_changed`. |
+| `start_game(path)` | Unpauses, hides menus, sets `PLAYING`, and loads a scene. Defaults to `scenes/main.tscn`. |
+| `back_to_menu()` | Returns to `scenes/main_menu.tscn` and sets `MENU`. |
+| `restart_game()` | Reloads the current scene from its path. |
+| `pause_game()` / `resume_game()` | Toggle the pause menu and the scene tree's paused state. |
+| `open_audio_test()` | Loads `scenes/audio_test.tscn`. |
+| `quit_game()` | Quits the application. |
+| `get_state()` | Returns the current `State`. |
+| `state_changed` | Emitted whenever the state changes. |
+
+### AudioManager API
+
+| Member | Use |
+| --- | --- |
+| `audio_library` | Library used for tag lookups. Falls back to `res://resources/audio_library.tres`. |
+| `sfx_bus` / `bgm_bus` | Bus names used for SFX and BGM players. Defaults to `SFX` and `Music`. |
+| `play_sfx(tag)` | Plays a non-positional SFX and returns its player. |
+| `play_sfx_at_2d(tag, Node2D or Vector2)` | Plays a 2D positional SFX. |
+| `play_sfx_at_3d(tag, Node3D or Vector3)` | Plays a 3D positional SFX. |
+| `stop_sfx(player)` / `stop_all_sfx()` | Stops SFX players; looping sounds require `stop_all_sfx(true)`. |
+| `play_bgm(tag, fade_duration)` | Starts or crossfades tagged music. An empty tag stops BGM. |
+| `stop_bgm(fade_duration, hard_stop)` | Fades out, optionally playing the track's outro; `hard_stop` clears immediately. |
+| `pause_bgm()` / `resume_bgm()` | Pauses or resumes music without stopping it. |
+| `get_current_bgm_tag()` / `get_bgm_phase()` / `is_bgm_playing()` / `is_bgm_paused()` | Inspect BGM state. `BgmPhase` is `NONE`, `INTRO`, `LOOP`, or `END`. |
+| `set_bus_volume_linear(bus, value)` / `get_bus_volume_linear(bus)` | Convert between 0.0–1.0 slider values and bus dB. |
+| `save_audio_settings()` / `load_audio_settings()` | Write/read `user://audio_settings.cfg`. Loading also happens automatically on ready. |
+| `sfx_played`, `sfx_stopped`, `bgm_started`, `bgm_stopped`, `bgm_paused`, `bgm_resumed`, `bgm_phase_changed`, `bus_volume_changed` | Signals for UI or gameplay reactions. |
+
+Quick examples:
+
+```gdscript
+# Play a one-shot or positional effect.
+AudioManager.play_sfx("jump")
+AudioManager.play_sfx_at_2d("impact", global_position)
+AudioManager.play_sfx_at_3d("footstep", get_node("FootAnchor"))
+
+# Crossfade music and react to phase changes.
+AudioManager.bgm_phase_changed.connect(_on_bgm_phase_changed)
+AudioManager.play_bgm("level_theme", 1.5)
+
+# Drive the game shell from your own buttons.
+GameManager.start_game("res://scenes/level_01.tscn")
+GameManager.pause_game()
+GameManager.resume_game()
+GameManager.back_to_menu()
+```
+
+## Audio library
+
+Sounds are data resources, not hardcoded paths:
+
+- `scripts/sfx.gd` defines `SFX`: one or more streams, a unique `tag`, variation
+  mode, pitch/volume, optional random start offset, and 2D/3D spatial settings.
+- `scripts/music.gd` defines `Music`: a `tag`, a normal or looped playback type,
+  and optional intro/loop/outro streams with pitch and volume.
+- `scripts/audio_library.gd` defines `AudioLibrary`, stored at
+  `resources/audio_library.tres`. `AudioManager` looks up tags here.
+
+Use the **Audio Library** editor dock to drag in audio files to automatically create
+a new SFX/Music entry, add/duplicate/delete entries manually, set tags and keywords,
+search and preview through a selected bus with a level meter. 
+Changes are saved back to the resource.
+
+Bus names come from `default_bus_layout.tres`: `Master`, `SFX` and `Music` by
+default. If you rename them, update `AudioManager.sfx_bus` and
+`AudioManager.bgm_bus` on the autoload as well.
+
+## After forking checklist
+
+- [ ] Change the project name in **Project Settings → Application → Config → Name** and replace `icon.svg`.
+- [ ] Replace the `GAME JAM TEMPLATE` title and button labels in `scenes/main_menu.tscn`.
+- [ ] Build the game in `scenes/main.tscn`; change its root from `Node` to `Node2D` or `Node3D` if needed.
+- [ ] Remove or repurpose the `Back to Menu` demo button in `scenes/main.tscn`.
+- [ ] Replace the sample files in `sounds/` and rebuild `resources/audio_library.tres` with your own unique tags.
+- [ ] Update or remove demo tags (`wow`, `fart`, `stone`, `amen`, `bm`) and the `F10` audio test scene if you do not need them.
+- [ ] Verify `Master`, `SFX` and `Music` buses exist and match `AudioManager.sfx_bus` / `bgm_bus`.
+- [ ] Confirm `AudioManager` and `GameManager` are enabled in **Project Settings → Autoload**.
+- [ ] Confirm `Audio Manager Editor` is enabled in **Project Settings → Plugins**.
+- [ ] Wire your UI callbacks to `GameManager.start_game()`, `pause_game()`, `resume_game()`, `back_to_menu()`, `restart_game()`, and `quit_game()`.
+- [ ] Test: menu → Play, `Esc` pause/resume, Settings sliders, `F10`, Back to Menu and volume persistence after restarting the project.

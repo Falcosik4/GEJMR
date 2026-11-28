@@ -1,24 +1,43 @@
 extends Node
 
+## Path to the saved bus-volume settings file.
 const AUDIO_SETTINGS_PATH: String = "user://audio_settings.cfg"
 
-enum BgmPhase { NONE, INTRO, LOOP, END }
+## Stages of a looping music track.
+enum BgmPhase {
+	NONE, ## No background music is active.
+	INTRO, ## The intro stream is playing before the main loop.
+	LOOP, ## The main loop stream is playing.
+	END, ## The outro stream is playing after a fade-out.
+}
 
+## Emitted when an SFX player starts. [code]player[/code] is the newly created AudioStreamPlayer node.
 signal sfx_played(tag: String, player: Node)
+## Emitted when a non-looping SFX finishes, or when any SFX is stopped manually.
 signal sfx_stopped(tag: String)
+## Emitted when a new BGM tag starts playing.
 signal bgm_started(tag: String)
+## Emitted after BGM has fully stopped, including any outro or fade-out.
 signal bgm_stopped(tag: String)
+## Emitted when BGM playback is paused.
 signal bgm_paused(tag: String)
+## Emitted when BGM playback resumes.
 signal bgm_resumed(tag: String)
+## Emitted whenever playback moves to a new [code]BgmPhase[/code].
 signal bgm_phase_changed(tag: String, phase: BgmPhase)
+## Emitted after a bus volume changes; [code]linear[/code] is in the 0.0 to 1.0 range.
 signal bus_volume_changed(bus_name: String, linear: float)
 
+## Tagged SFX and music definitions. Falls back to [code]res://resources/audio_library.tres[/code] when unset.
 @export var audio_library: AudioLibrary
 
 @export_category("Audio Buses")
+## Name of the audio bus used for SFX players.
 @export var sfx_bus: String = "SFX"
+## Name of the audio bus used for BGM players.
 @export var bgm_bus: String = "Music"
 
+## SFX player nodes currently tracked by the manager.
 var active_sfx_players: Array[Node] = []
 
 # Dual BGM players for smooth crossfading
@@ -96,6 +115,11 @@ func _get_audio_music(_tag: String) -> Music:
 	return null
 
 # --- SFX Playback & Control ---
+## Plays a tagged sound effect and returns its player, or [code]null[/code] if the tag or stream is invalid.
+##
+## Non-looping players free themselves when they finish. Looping players stay in
+## [code]active_sfx_players[/code] until stopped. Variation, pitch randomness,
+## volume, and optional random start offset come from the [code]SFX[/code] resource.
 func play_sfx(_tag: String) -> AudioStreamPlayer:
 	var sound_def: SFX = _get_audio_sfx(_tag)
 	if not sound_def:
@@ -117,6 +141,11 @@ func play_sfx(_tag: String) -> AudioStreamPlayer:
 	_start_registered_sfx(player, from_position, _tag, sound_def.is_looping())
 	return player
 
+## Plays a tagged SFX with 2D panning and attenuation.
+##
+## Pass a [code]Node2D[/code] to parent the player to that node at its local
+## origin, or a [code]Vector2[/code] to place it at that global position in the
+## current scene. Returns [code]null[/code] for an invalid tag, stream, or position.
 func play_sfx_at_2d(_tag: String, position: Variant) -> AudioStreamPlayer2D:
 	var parent_node: Node
 	var target_position: Variant = Vector2.ZERO
@@ -134,6 +163,11 @@ func play_sfx_at_2d(_tag: String, position: Variant) -> AudioStreamPlayer2D:
 
 	return _play_positional_sfx(_tag, target_position, AudioStreamPlayer2D, parent_node, use_global_position) as AudioStreamPlayer2D
 
+## Plays a tagged SFX with 3D panning and attenuation.
+##
+## Pass a [code]Node3D[/code] to parent the player to that node at its local
+## origin, or a [code]Vector3[/code] to place it at that global position in the
+## current scene. Returns [code]null[/code] for an invalid tag, stream, or position.
 func play_sfx_at_3d(_tag: String, position: Variant) -> AudioStreamPlayer3D:
 	var parent_node: Node
 	var target_position: Variant = Vector3.ZERO
@@ -237,6 +271,10 @@ func _apply_spatial_settings(player, sound_def: SFX) -> void:
 		player.attenuation_model = sound_def.attenuation_model_3d
 		player.panning_strength = sound_def.panning_strength
 
+## Stops and frees a player returned by [code]play_sfx()[/code] or its positional variants.
+##
+## Emits [code]sfx_stopped[/code] when the player has a tag. Invalid or unrelated
+## nodes are ignored.
 func stop_sfx(player: Node) -> void:
 	if not is_instance_valid(player):
 		return
@@ -252,6 +290,9 @@ func stop_sfx(player: Node) -> void:
 	if not tag.is_empty():
 		sfx_stopped.emit(tag)
 
+## Stops all tracked SFX players.
+##
+## Looping effects are skipped unless [code]include_looping[/code] is [code]true[/code].
 func stop_all_sfx(include_looping: bool = false) -> void:
 	for player in active_sfx_players.duplicate():
 		if not is_instance_valid(player):
@@ -262,6 +303,12 @@ func stop_all_sfx(include_looping: bool = false) -> void:
 		stop_sfx(player)
 
 # --- Smooth BGM Crossfading System ---
+## Starts or crossfades to tagged background music.
+##
+## An empty [code]tag[/code] calls [code]stop_bgm()[/code]. Looped tracks can
+## define intro, loop, and outro streams; transitions emit
+## [code]bgm_started[/code] and [code]bgm_phase_changed[/code]. Calling this with
+## the already-playing tag is ignored unless that track is in its END phase.
 func play_bgm(tag: String, fade_duration: float = 1.0) -> void:
 	if tag.is_empty():
 		stop_bgm(fade_duration)
@@ -318,6 +365,11 @@ func play_bgm(tag: String, fade_duration: float = 1.0) -> void:
 		_finish_bgm_fade(request_id, old_player, new_player)
 	)
 
+## Fades out the current BGM, optionally playing the track's outro stream.
+##
+## When the outro finishes, state is cleared and [code]bgm_stopped[/code] is
+## emitted. Set [code]hard_stop[/code] to skip the fade and outro and clear
+## immediately.
 func stop_bgm(fade_duration: float = 1.0, hard_stop: bool = false) -> void:
 	if bgm_phase == BgmPhase.END and not hard_stop:
 		stop_bgm(0.0, true)
@@ -349,6 +401,7 @@ func stop_bgm(fade_duration: float = 1.0, hard_stop: bool = false) -> void:
 		_on_bgm_fade_out_finished(request_id)
 	)
 
+## Pauses both BGM players and emits [code]bgm_paused[/code].
 func pause_bgm() -> void:
 	if bgm_is_paused:
 		return
@@ -359,6 +412,7 @@ func pause_bgm() -> void:
 	if not bgm_tag.is_empty():
 		bgm_paused.emit(bgm_tag)
 
+## Resumes paused BGM players and emits [code]bgm_resumed[/code].
 func resume_bgm() -> void:
 	if not bgm_is_paused:
 		return
@@ -369,17 +423,21 @@ func resume_bgm() -> void:
 	if not bgm_tag.is_empty():
 		bgm_resumed.emit(bgm_tag)
 
+## Returns the tag of the current BGM, or an empty string when none is active.
 func get_current_bgm_tag() -> String:
 	return bgm_tag
 
+## Returns the current [code]BgmPhase[/code].
 func get_bgm_phase() -> BgmPhase:
 	return bgm_phase
 
+## Returns [code]true[/code] when BGM is active and not paused.
 func is_bgm_playing() -> bool:
 	if bgm_phase == BgmPhase.NONE or bgm_is_paused:
 		return false
 	return (bgm_player_1 and bgm_player_1.playing) or (bgm_player_2 and bgm_player_2.playing)
 
+## Returns [code]true[/code] when BGM playback is paused.
 func is_bgm_paused() -> bool:
 	return bgm_is_paused
 
@@ -479,6 +537,10 @@ func _finish_bgm_fade(request_id: int, old_player: AudioStreamPlayer, new_player
 	bgm_tween = null
 
 # --- Bus Volume Helpers (Linear to dB for Options Menus) ->
+## Sets an audio bus volume from a linear 0.0 to 1.0 value.
+##
+## Values are clamped. [code]0.0[/code] maps to -80 dB; higher values are
+## converted with [code]linear_to_db()[/code]. Emits [code]bus_volume_changed[/code].
 func set_bus_volume_linear(bus_name: String, linear_value: float) -> void:
 	var bus_idx = AudioServer.get_bus_index(bus_name)
 	if bus_idx == -1:
@@ -490,6 +552,7 @@ func set_bus_volume_linear(bus_name: String, linear_value: float) -> void:
 	AudioServer.set_bus_volume_db(bus_idx, db_value)
 	bus_volume_changed.emit(bus_name, clamped)
 
+## Returns an audio bus volume as a linear 0.0 to 1.0 value, or [code]0.0[/code] if the bus is missing.
 func get_bus_volume_linear(bus_name: String) -> float:
 	var bus_idx = AudioServer.get_bus_index(bus_name)
 	if bus_idx == -1:
@@ -498,6 +561,10 @@ func get_bus_volume_linear(bus_name: String) -> float:
 
 	return db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
 
+## Saves Master, SFX, and Music bus volumes to [code]AUDIO_SETTINGS_PATH[/code].
+##
+## Buses that do not exist in the current layout are skipped. Call this from
+## settings UI handlers after changing a volume.
 func save_audio_settings() -> void:
 	var config := ConfigFile.new()
 	for bus_name in ["Master", sfx_bus, bgm_bus]:
@@ -505,6 +572,9 @@ func save_audio_settings() -> void:
 			config.set_value("volumes", bus_name, get_bus_volume_linear(bus_name))
 	config.save(AUDIO_SETTINGS_PATH)
 
+## Loads saved bus volumes from [code]AUDIO_SETTINGS_PATH[/code].
+##
+## Called automatically on ready. Missing or invalid files are ignored.
 func load_audio_settings() -> void:
 	var config := ConfigFile.new()
 	if config.load(AUDIO_SETTINGS_PATH) != OK:
