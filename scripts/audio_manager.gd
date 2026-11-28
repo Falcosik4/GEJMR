@@ -1,17 +1,22 @@
 extends Node
 
-@onready var sfx_player: AudioStreamPlayer2D = $SFX
+@onready var sfx_player: AudioStreamPlayer = $SFX
 @export var audio_library: AudioLibrary
+
+@export_category("Audio Buses")
+@export var sfx_bus: String = "SFX"
+@export var bgm_bus: String = "Music"
+
+@onready var settings: Control = %Settings
 
 # Dual BGM players for smooth crossfading
 var bgm_player_1: AudioStreamPlayer
 var bgm_player_2: AudioStreamPlayer
 var active_bgm_player: AudioStreamPlayer
 
-@export_category("BGM Settings")
-@export var bgm_bus: String = "Master"
-
 func _ready() -> void:
+	audio_library = load("res://resources/audio_library.tres")
+	
 	# Auto-assign polyphonic stream if you forgot to set it in the editor scene
 	if not sfx_player.stream is AudioStreamPolyphonic:
 		sfx_player.stream = AudioStreamPolyphonic.new()
@@ -29,6 +34,12 @@ func _ready() -> void:
 	add_child(bgm_player_2)
 	
 	active_bgm_player = bgm_player_1
+
+func _process(delta: float) -> void:
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		settings.visible = false
+	else:
+		settings.visible = true
 
 # --- Lookup Helpers ---
 func _get_audio_sfx(_tag: String) -> SFX:
@@ -63,46 +74,93 @@ func _get_audio_music(_tag: String) -> Music:
 	printerr("Music track with tag [", _tag, "] not found!")
 	return null
 
-# --- SFX Playback ---
-func play_sfx(_tag: String) -> void:
-	var sound_def = _get_audio_sfx(_tag)
-	if sound_def:
-		var stream = sound_def.get_next_stream()
-		if stream:
-			var playback: AudioStreamPlaybackPolyphonic = sfx_player.get_stream_playback()
-			if playback:
-				var final_pitch = sound_def.pitch_scale + randf_range(-sound_def.pitch_randomness, sound_def.pitch_randomness)
-				playback.play_stream(stream, 0, sound_def.volume_db, final_pitch)
-
-func play_sfx_at_2d(_tag: String, world_position: Vector2) -> void:
-	_play_positional_sfx(_tag, world_position, AudioStreamPlayer2D, get_tree().root)
-
-func play_sfx_at_3d(_tag: String, world_position: Vector3) -> void:
-	_play_positional_sfx(_tag, world_position, AudioStreamPlayer3D, get_tree().current_scene)
-
-func _play_positional_sfx(_tag: String, world_position, player_class, parent_node: Node) -> void:
+# --- SFX Playback & Control ---
+func play_sfx(_tag: String, bus_override: String = "") -> AudioStreamPlayer:
 	var sound_def = _get_audio_sfx(_tag)
 	if not sound_def:
-		return
+		return null
 		
 	var stream = sound_def.get_next_stream()
 	if not stream:
-		return
+		return null
+
+	var player = AudioStreamPlayer.new()
+	player.stream = stream
+	player.volume_db = sound_def.volume_db
+	player.pitch_scale = sound_def.pitch_scale + randf_range(-sound_def.pitch_randomness, sound_def.pitch_randomness)
+	player.bus = bus_override if not bus_override.is_empty() else sfx_bus
+
+	# Calculate random start offset if enabled and stream is long enough (> 0.5s)
+	var from_position: float = 0.0
+	if sound_def.random_start_offset and stream.get_length() > 0.5:
+		from_position = randf_range(0.0, stream.get_length() - 0.5)
+
+	var parent_node = get_tree().current_scene
+	if not parent_node:
+		parent_node = get_tree().root
+
+	parent_node.add_child(player)
+	
+	if player.is_inside_tree():
+		player.finished.connect(player.queue_free)
+		player.play(from_position)
+	else:
+		player.tree_entered.connect(func():
+			if is_instance_valid(player):
+				player.finished.connect(player.queue_free)
+				player.play(from_position)
+		, CONNECT_ONE_SHOT)
+	
+	return player
+
+func play_sfx_at_2d(_tag: String, world_position: Vector2, bus_override: String = "") -> AudioStreamPlayer2D:
+	return _play_positional_sfx(_tag, world_position, AudioStreamPlayer2D, get_tree().root, bus_override) as AudioStreamPlayer2D
+
+func play_sfx_at_3d(_tag: String, world_position: Vector3, bus_override: String = "") -> AudioStreamPlayer3D:
+	return _play_positional_sfx(_tag, world_position, AudioStreamPlayer3D, get_tree().current_scene, bus_override) as AudioStreamPlayer3D
+
+func _play_positional_sfx(_tag: String, world_position, player_class, parent_node: Node, bus_override: String = "") -> Node:
+	var sound_def = _get_audio_sfx(_tag)
+	if not sound_def:
+		return null
+		
+	var stream = sound_def.get_next_stream()
+	if not stream:
+		return null
 
 	var player = player_class.new()
 	player.stream = stream
 	player.volume_db = sound_def.volume_db
-	print("randomness = ", str(sound_def.pitch_randomness))
 	player.pitch_scale = sound_def.pitch_scale + randf_range(-sound_def.pitch_randomness, sound_def.pitch_randomness)
-	player.bus = sfx_player.bus
+	player.bus = bus_override if not bus_override.is_empty() else sfx_bus
 
-	parent_node.add_child(player)
-	if not player.is_inside_tree():
-		await player.tree_entered
+	# Calculate random start offset if enabled and stream is long enough (> 0.5s)
+	var from_position: float = 0.0
+	if sound_def.random_start_offset and stream.get_length() > 0.5:
+		from_position = randf_range(0.0, stream.get_length() - 0.5)
 
-	player.global_position = world_position
-	player.finished.connect(player.queue_free)
-	player.play()
+	parent_node.add_child.call_deferred(player)
+	
+	if player.is_inside_tree():
+		player.global_position = world_position
+		player.finished.connect(player.queue_free)
+		player.play(from_position)
+	else:
+		player.tree_entered.connect(func():
+			if is_instance_valid(player):
+				player.global_position = world_position
+				player.finished.connect(player.queue_free)
+				player.play(from_position)
+		, CONNECT_ONE_SHOT)
+	
+	return player
+
+func stop_sfx(player: Node) -> void:
+	if is_instance_valid(player):
+		if player is AudioStreamPlayer or player is AudioStreamPlayer2D or player is AudioStreamPlayer3D:
+			if player.playing:
+				player.stop()
+			player.queue_free()
 
 # --- Smooth BGM Crossfading System ---
 func play_bgm(tag: String, fade_duration: float = 1.0) -> void:
@@ -159,7 +217,7 @@ func resume_bgm() -> void:
 	if active_bgm_player:
 		active_bgm_player.stream_paused = false
 
-# --- Bus Volume Helpers (Linear to dB for Options Menus) ---
+# --- Bus Volume Helpers (Linear to dB for Options Menus) ->
 func set_bus_volume_linear(bus_name: String, linear_value: float) -> void:
 	var bus_idx = AudioServer.get_bus_index(bus_name)
 	if bus_idx == -1:
@@ -176,3 +234,7 @@ func get_bus_volume_linear(bus_name: String) -> float:
 		return 0.0
 	
 	return db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
+
+
+func _on_button_pressed() -> void:
+	get_tree().quit()
