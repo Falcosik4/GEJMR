@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://bhx7cy7dwu8fd"]
 
 [ext_resource type="Script" uid="uid://ynj1v43i3x3k" path="res://scripts/menu/pause_menu.gd" id="1_pause"]
-[ext_resource type="PackedScene" path="res://scenes/settings_panel.tscn" id="2_settings"]
+[ext_resource type="PackedScene" uid="uid://bwxqgmufxewwk" path="res://scenes/settings_panel.tscn" id="2_settings"]
 [ext_resource type="PackedScene" path="res://scenes/help_panel.tscn" id="3_help"]
 
 [node name="PauseMenu" type="CanvasLayer" unique_id=429263441]
@@ -55,11 +55,6 @@ custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 text = "Controls"
 
-[node name="MainMenuButton" type="Button" parent="Panel/VBox" unique_id=1497390031]
-custom_minimum_size = Vector2(0, 40)
-layout_mode = 2
-text = "Main Menu"
-
 [node name="QuitButton" type="Button" parent="Panel/VBox" unique_id=1826183673]
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
@@ -74,5 +69,4 @@ visible = false
 [connection signal="pressed" from="Panel/VBox/ResumeButton" to="." method="_on_resume_pressed"]
 [connection signal="pressed" from="Panel/VBox/SettingsButton" to="." method="_on_settings_pressed"]
 [connection signal="pressed" from="Panel/VBox/ControlsButton" to="." method="_on_controls_pressed"]
-[connection signal="pressed" from="Panel/VBox/MainMenuButton" to="." method="_on_main_menu_pressed"]
 [connection signal="pressed" from="Panel/VBox/QuitButton" to="." method="_on_quit_pressed"]

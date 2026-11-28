@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b4wo6i38pu6rq"]
 
 [ext_resource type="Script" uid="uid://ldqle1ia67qx" path="res://scripts/menu/help_panel.gd" id="1_help"]
 
-[node name="HelpPanel" type="Control"]
+[node name="HelpPanel" type="Control" unique_id=323766482]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -11,7 +11,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_help")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="ColorRect" parent="." unique_id=334705217]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -20,7 +20,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.05, 0.05, 0.07, 0.88)
 
-[node name="Panel" type="PanelContainer" parent="."]
+[node name="Panel" type="PanelContainer" parent="." unique_id=1068388348]
 custom_minimum_size = Vector2(380, 0)
 layout_mode = 1
 anchors_preset = 8
@@ -35,27 +35,29 @@ offset_bottom = 180.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
+[node name="VBox" type="VBoxContainer" parent="Panel" unique_id=213626283]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="Panel/VBox"]
+[node name="Title" type="Label" parent="Panel/VBox" unique_id=824713110]
 layout_mode = 2
 text = "Controls"
 horizontal_alignment = 1
 
-[node name="ControlsText" type="Label" parent="Panel/VBox"]
+[node name="ControlsText" type="Label" parent="Panel/VBox" unique_id=1239657738]
 layout_mode = 2
-text = "Move        WASD / Arrows\nInteract    E\nPause       Esc\nDebug       debug_toggle action (editor builds)"
+text = "Move        WASD / Arrows
+Interact    E
+Pause       Esc"
 autowrap_mode = 3
 
-[node name="Hint" type="Label" parent="Panel/VBox"]
+[node name="Hint" type="Label" parent="Panel/VBox" unique_id=1422352126]
+modulate = Color(1, 1, 1, 0.6)
 layout_mode = 2
 text = "Replace this list in scenes/help_panel.tscn."
 horizontal_alignment = 1
-modulate = Color(1, 1, 1, 0.6)
 
-[node name="BackButton" type="Button" parent="Panel/VBox"]
+[node name="BackButton" type="Button" parent="Panel/VBox" unique_id=67423504]
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 text = "Back"
