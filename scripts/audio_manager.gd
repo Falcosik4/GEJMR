@@ -19,8 +19,6 @@ signal bus_volume_changed(bus_name: String, linear: float)
 @export var sfx_bus: String = "SFX"
 @export var bgm_bus: String = "Music"
 
-@onready var settings: Control = %Settings
-
 var active_sfx_players: Array[Node] = []
 
 # Dual BGM players for smooth crossfading
@@ -59,12 +57,6 @@ func _ready() -> void:
 
 	active_bgm_player = bgm_player_1
 	load_audio_settings()
-
-func _process(delta: float) -> void:
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		settings.visible = false
-	else:
-		settings.visible = true
 
 func _warn_if_bus_missing(bus_name: String) -> void:
 	if AudioServer.get_bus_index(bus_name) == -1:
@@ -519,7 +511,3 @@ func load_audio_settings() -> void:
 		return
 	for bus_name in config.get_section_keys("volumes"):
 		set_bus_volume_linear(bus_name, float(config.get_value("volumes", bus_name, 1.0)))
-
-
-func _on_button_pressed() -> void:
-	get_tree().quit()

@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="GEJMR"
-run/main_scene="uid://begket8t14t8q"
+run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -22,6 +22,7 @@ buses/default_bus_layout="uid://cj0ovjkoj4xnm"
 [autoload]
 
 AudioManager="*uid://b3jgottx3wi3u"
+GameManager="*res://scripts/game_manager.gd"
 
 [display]
 
