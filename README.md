@@ -1,5 +1,6 @@
 # G.E.J.M.R.™ Game Jam Template
 
+> GODOT ESSENTIAL JAM MANAGERS & RESOURCES
 A small, opinionated Godot template for game jams.
 
 ## Managers
