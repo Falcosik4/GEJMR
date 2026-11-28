@@ -13,10 +13,12 @@
 [ext_resource type="AudioStream" uid="uid://dw2s0j8vmip7l" path="res://sounds/fart3.mp3" id="11_4adfn"]
 [ext_resource type="AudioStream" uid="uid://dyo3ncnocv2a6" path="res://sounds/fart4.mp3" id="12_rwtp3"]
 [ext_resource type="AudioStream" uid="uid://6mwlsa252l73" path="res://sounds/fart5.mp3" id="13_ban20"]
+[ext_resource type="AudioStream" uid="uid://nlu0gx3er64n" path="res://sounds/stone.mp3" id="14_hvytk"]
 
 [sub_resource type="Resource" id="Resource_w3w2s"]
 script = ExtResource("1_q7acc")
 tag = "amen"
+keywords = PackedStringArray()
 stream = ExtResource("2_hvytk")
 volume_db = -17.5
 metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
@@ -24,6 +26,7 @@ metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
 [sub_resource type="Resource" id="Resource_3753a"]
 script = ExtResource("1_q7acc")
 tag = "bm"
+keywords = PackedStringArray()
 stream = ExtResource("3_72jes")
 volume_db = -6.5
 metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
@@ -31,32 +34,42 @@ metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
 [sub_resource type="Resource" id="Resource_dk7ao"]
 script = ExtResource("5_jgf1q")
 tag = "kick"
+keywords = PackedStringArray()
 streams = Array[AudioStream]([ExtResource("6_n52gk")])
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
 
 [sub_resource type="Resource" id="Resource_oasep"]
 script = ExtResource("5_jgf1q")
 tag = "snare-hit"
+keywords = PackedStringArray()
 streams = Array[AudioStream]([ExtResource("7_wpbyn")])
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
 
 [sub_resource type="Resource" id="Resource_o5540"]
 script = ExtResource("5_jgf1q")
 tag = "fart"
+keywords = PackedStringArray()
 streams = Array[AudioStream]([ExtResource("9_b3gf6"), ExtResource("10_8i5ql"), ExtResource("11_4adfn"), ExtResource("12_rwtp3"), ExtResource("13_ban20")])
 variation_mode = 2
 pitch_randomness = 0.02
 pitch_scale = 0.95
-volume_db = 0.5
+max_distance = 255.0
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
 
 [sub_resource type="Resource" id="Resource_ikubc"]
 script = ExtResource("5_jgf1q")
 tag = "wow"
+keywords = PackedStringArray()
 streams = Array[AudioStream]([ExtResource("8_2neud")])
+
+[sub_resource type="Resource" id="Resource_q7acc"]
+script = ExtResource("5_jgf1q")
+tag = "stone"
+keywords = PackedStringArray()
+streams = Array[AudioStream]([ExtResource("14_hvytk")])
 
 [resource]
 script = ExtResource("4_qmcs3")
-sound_effects = Array[ExtResource("5_jgf1q")]([SubResource("Resource_dk7ao"), SubResource("Resource_oasep"), SubResource("Resource_o5540"), SubResource("Resource_ikubc")])
+sound_effects = Array[ExtResource("5_jgf1q")]([SubResource("Resource_dk7ao"), SubResource("Resource_oasep"), SubResource("Resource_o5540"), SubResource("Resource_ikubc"), SubResource("Resource_q7acc")])
 music_tracks = Array[ExtResource("1_q7acc")]([SubResource("Resource_w3w2s"), SubResource("Resource_3753a")])
 metadata/_custom_type_script = "uid://csbfdp27g53sv"

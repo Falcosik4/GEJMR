@@ -2,20 +2,36 @@
 extends Control
 class_name AudioLibraryEditorUI
 
+const KEYWORDS_TOOLTIP: String = "Optional search keywords, separated by commas. Example: hit, impact, kick. Spaces are trimmed and empty entries are ignored. Search is case-insensitive/fuzzy and also checks the tag and stream filename."
 var audio_library: AudioLibrary
 
 # UI Components
 var tab_container: TabContainer
-var sfx_list: ItemList
-var music_list: ItemList
+var sfx_list: AudioFileDropList
+var music_list: AudioFileDropList
 var search_bar: LineEdit
 var details_panel: VBoxContainer
 var preview_player: AudioStreamPlayer
+var level_meter: AudioLevelMeter
+var bus_option: OptionButton
+var tag_field: LineEdit
+var keyword_field: LineEdit
 
 # Active selection tracking
 var current_selected_index: int = -1
 var is_editing_sfx: bool = true
 var search_query: String = ""
+
+# Preview tracking
+var preview_sfx: SFX
+var preview_streams: Array[AudioStream] = []
+var preview_stream_index: int = 0
+var preview_offset: float = 0.0
+var preview_loop: bool = false
+var preview_token: int = 0
+var preview_is_audition: bool = false
+var audition_index: int = 0
+var audition_token: int = 0
 
 func _init() -> void:
 	name = "AudioLibraryEditor"
@@ -25,6 +41,8 @@ func _ready() -> void:
 	_build_ui()
 	preview_player = AudioStreamPlayer.new()
 	add_child(preview_player)
+	preview_player.finished.connect(_on_preview_finished)
+	_apply_selected_preview_bus()
 
 func _build_ui() -> void:
 	var main_layout = HBoxContainer.new()
@@ -37,7 +55,7 @@ func _build_ui() -> void:
 	main_layout.add_child(left_vbox)
 
 	search_bar = LineEdit.new()
-	search_bar.placeholder_text = "Search audio tags..."
+	search_bar.placeholder_text = "Search tags, keywords, files..."
 	search_bar.clear_button_enabled = true
 	search_bar.text_changed.connect(_on_search_text_changed)
 	left_vbox.add_child(search_bar)
@@ -47,19 +65,22 @@ func _build_ui() -> void:
 	tab_container.tab_changed.connect(_on_tab_changed)
 	left_vbox.add_child(tab_container)
 
-	sfx_list = ItemList.new()
+	sfx_list = AudioFileDropList.new()
 	sfx_list.name = "SFX"
 	sfx_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sfx_list.item_selected.connect(_on_sfx_selected)
+	sfx_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, true))
+	sfx_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, true))
 	tab_container.add_child(sfx_list)
 
-	music_list = ItemList.new()
+	music_list = AudioFileDropList.new()
 	music_list.name = "Music"
 	music_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	music_list.item_selected.connect(_on_music_selected)
+	music_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, false))
+	music_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, false))
 	tab_container.add_child(music_list)
 
-	# Action Buttons (Add / Delete / Save / Refresh)
 	var btn_hbox = HBoxContainer.new()
 	left_vbox.add_child(btn_hbox)
 
@@ -69,52 +90,55 @@ func _build_ui() -> void:
 	add_btn.pressed.connect(_on_add_pressed)
 	btn_hbox.add_child(add_btn)
 
+	var duplicate_btn = Button.new()
+	duplicate_btn.text = "Duplicate"
+	duplicate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	duplicate_btn.pressed.connect(_duplicate_selected)
+	btn_hbox.add_child(duplicate_btn)
+
 	var delete_btn = Button.new()
 	delete_btn.text = "Delete"
 	delete_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	delete_btn.pressed.connect(_on_delete_pressed)
+	delete_btn.pressed.connect(_delete_selected)
 	btn_hbox.add_child(delete_btn)
 
-	var save_btn = Button.new()
-	save_btn.text = "Save"
-	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	save_btn.pressed.connect(func():
-		_commit_change()
-		print("AudioLibrary manually saved.")
-	)
-	btn_hbox.add_child(save_btn)
-
-	var refresh_btn = Button.new()
-	refresh_btn.text = "Refresh"
-	refresh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	refresh_btn.pressed.connect(_on_refresh_pressed)
-	btn_hbox.add_child(refresh_btn)
-
-	# --- Right Pane: Details & Preview ---
+	# --- Middle Pane: Details & Preview ---
 	details_panel = VBoxContainer.new()
 	details_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_layout.add_child(details_panel)
 
-func _on_refresh_pressed() -> void:
-	if not audio_library or audio_library.resource_path.is_empty():
-		print("No resource path found to refresh from.")
-		return
-	
-	# Force reload from disk, ignoring memory cache to pick up external changes
-	var reloaded = ResourceLoader.load(audio_library.resource_path, "", ResourceLoader.CACHE_MODE_IGNORE)
-	if reloaded is AudioLibrary:
-		audio_library = reloaded
-		current_selected_index = -1
-		refresh_lists()
-		_clear_details()
-		EditorInterface.get_inspector().update_tree()
-		print("AudioLibrary successfully refreshed from disk.")
-	else:
-		print("Failed to reload AudioLibrary from disk.")
+	# --- Right Pane: Preview Bus + Persistent RMS/Peak Meter ---
+	main_layout.add_child(VSeparator.new())
+
+	var meter_column := VBoxContainer.new()
+	meter_column.custom_minimum_size = Vector2(110, 0)
+	meter_column.size_flags_horizontal = Control.SIZE_SHRINK_END
+	main_layout.add_child(meter_column)
+
+	var bus_label := Label.new()
+	bus_label.text = "Preview Bus:"
+	meter_column.add_child(bus_label)
+
+	bus_option = OptionButton.new()
+	bus_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(AudioServer.get_bus_count()):
+		var bus_name := AudioServer.get_bus_name(i)
+		bus_option.add_item(bus_name, i)
+		if bus_name == "Master":
+			bus_option.select(i)
+	bus_option.item_selected.connect(_on_preview_bus_selected)
+	meter_column.add_child(bus_option)
+
+	level_meter = AudioLevelMeter.new()
+	level_meter.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	meter_column.add_child(level_meter)
 
 func set_audio_library(library: AudioLibrary) -> void:
 	audio_library = library
+	current_selected_index = -1
+	_invalidate_preview()
+	_clear_details()
 	refresh_lists()
 
 func _save_resource(resource: Resource) -> void:
@@ -125,62 +149,439 @@ func _save_resource(resource: Resource) -> void:
 func _commit_change() -> void:
 	if audio_library:
 		audio_library.emit_changed()
+		audio_library.notify_property_list_changed()
 		_save_resource(audio_library)
-		
-func refresh_lists() -> void:
-	if not audio_library:
+
+func _apply_selected_preview_bus() -> void:
+	if not bus_option or bus_option.selected < 0:
 		return
-	
+	var bus_name := bus_option.get_item_text(bus_option.selected)
+	if preview_player:
+		preview_player.bus = bus_name
+	if is_instance_valid(level_meter):
+		level_meter.bus_name = StringName(bus_name)
+
+func _on_preview_bus_selected(_index: int) -> void:
+	_apply_selected_preview_bus()
+	_invalidate_preview()
+
+# --- Search, Filtering, and Lists ---
+func _on_search_text_changed(new_text: String) -> void:
+	search_query = new_text.strip_edges().to_lower()
+	current_selected_index = -1
+	_invalidate_preview()
+	refresh_lists()
+	_clear_details()
+
+func refresh_lists() -> void:
+	if not audio_library or not sfx_list or not music_list:
+		return
+
+	var sfx_counts := _tag_counts(audio_library.sound_effects)
+	var music_counts := _tag_counts(audio_library.music_tracks)
+
 	sfx_list.clear()
+	var sfx_entries: Array[Dictionary] = []
 	for i in range(audio_library.sound_effects.size()):
-		var sfx = audio_library.sound_effects[i]
-		if sfx:
-			var tag_name = sfx.tag if not sfx.tag.is_empty() else "[Unnamed SFX]"
-			if search_query.is_empty() or search_query in tag_name.to_lower():
-				var idx = sfx_list.add_item(tag_name)
-				sfx_list.set_item_metadata(idx, i)
-		else:
-			if search_query.is_empty() or "null" in search_query:
-				var idx = sfx_list.add_item("[Null SFX Reference]")
-				sfx_list.set_item_metadata(idx, i)
+		var sfx: SFX = audio_library.sound_effects[i]
+		var score := _search_score(sfx, true)
+		if score >= 0:
+			sfx_entries.append({"index": i, "score": score})
+	if not search_query.is_empty():
+		sfx_entries.sort_custom(func(a, b):
+			var score_a := int(a.get("score", 0))
+			var score_b := int(b.get("score", 0))
+			if score_a != score_b:
+				return score_a > score_b
+			return int(a.get("index", 0)) < int(b.get("index", 0))
+		)
+	for entry in sfx_entries:
+		var index := int(entry.get("index", -1))
+		_add_list_entry(sfx_list, index, audio_library.sound_effects[index], sfx_counts, true)
 
 	music_list.clear()
+	var music_entries: Array[Dictionary] = []
 	for i in range(audio_library.music_tracks.size()):
-		var music = audio_library.music_tracks[i]
-		if music:
-			var tag_name = music.tag if not music.tag.is_empty() else "[Unnamed Track]"
-			if search_query.is_empty() or search_query in tag_name.to_lower():
-				var idx = music_list.add_item(tag_name)
-				music_list.set_item_metadata(idx, i)
-		else:
-			if search_query.is_empty() or "null" in search_query:
-				var idx = music_list.add_item("[Null Music Reference]")
-				music_list.set_item_metadata(idx, i)
+		var music: Music = audio_library.music_tracks[i]
+		var score := _search_score(music, false)
+		if score >= 0:
+			music_entries.append({"index": i, "score": score})
+	if not search_query.is_empty():
+		music_entries.sort_custom(func(a, b):
+			var score_a := int(a.get("score", 0))
+			var score_b := int(b.get("score", 0))
+			if score_a != score_b:
+				return score_a > score_b
+			return int(a.get("index", 0)) < int(b.get("index", 0))
+		)
+	for entry in music_entries:
+		var index := int(entry.get("index", -1))
+		_add_list_entry(music_list, index, audio_library.music_tracks[index], music_counts, false)
 
+func _refresh_current_list_item() -> void:
+	if not audio_library or current_selected_index < 0:
+		return
+	refresh_lists()
+	var list := sfx_list if is_editing_sfx else music_list
+	if not list:
+		return
+	for i in range(list.item_count):
+		if int(list.get_item_metadata(i)) == current_selected_index:
+			list.select(i)
+			list.ensure_current_is_visible()
+			break
+
+func _add_list_entry(list: ItemList, library_index: int, def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> void:
+	var warning := _entry_warning(def, tag_counts, sfx_tab)
+	var prefix := "! " if not warning.is_empty() else ""
+	var text := prefix + _entry_name(def, sfx_tab)
+	var item_index := list.add_item(text)
+	list.set_item_metadata(item_index, library_index)
+	list.set_item_tooltip(item_index, _entry_tooltip(def, warning, sfx_tab))
+	if not warning.is_empty():
+		list.set_item_custom_fg_color(item_index, Color(1.0, 0.68, 0.2))
+		list.set_item_custom_bg_color(item_index, Color(0.22, 0.12, 0.04, 0.65))
+
+func _entry_name(def: Resource, sfx_tab: bool) -> String:
+	if not def:
+		return "[Null " + ("SFX" if sfx_tab else "Music") + " Reference]"
+	var tag: String = _object_string(def, "tag")
+	if tag.is_empty():
+		return "[Unnamed SFX]" if sfx_tab else "[Unnamed Track]"
+	return tag
+
+func _tag_counts(entries: Array) -> Dictionary:
+	var counts := {}
+	for entry in entries:
+		if not entry:
+			continue
+		var tag: String = _object_string(entry, "tag")
+		if not tag.is_empty():
+			counts[tag] = int(counts.get(tag, 0)) + 1
+	return counts
+
+func _entry_warning(def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> String:
+	if not def:
+		return "Null reference in the library."
+
+	var tag: String = _object_string(def, "tag")
+	if tag.strip_edges().is_empty():
+		return "Tag is empty."
+	if int(tag_counts.get(tag, 0)) > 1:
+		return "Duplicate tag: " + tag
+
+	if sfx_tab:
+		var sfx := def as SFX
+		if not sfx:
+			return "Entry is not an SFX resource."
+		if sfx.streams.is_empty():
+			return "No audio streams assigned."
+		var missing_count := 0
+		for stream in sfx.streams:
+			if not stream:
+				missing_count += 1
+		if missing_count == sfx.streams.size():
+			return "No valid audio streams assigned."
+		if missing_count > 0:
+			return str(missing_count) + " variation stream(s) are empty."
+
+	if sfx_tab:
+		return ""
+
+	var music := def as Music
+	if not music:
+		return "Entry is not a Music resource."
+	if not music.stream:
+		return "No audio stream assigned."
+	return ""
+
+func _entry_tooltip(def: Resource, warning: String, sfx_tab: bool) -> String:
+	if not def:
+		return warning
+	var lines: Array[String] = []
+	if not warning.is_empty():
+		lines.append("Warning: " + warning)
+
+	if sfx_tab:
+		var sfx := def as SFX
+		if sfx:
+			if not sfx.keywords.is_empty():
+				lines.append("Keywords: " + ", ".join(sfx.keywords))
+			lines.append("Variations: " + str(sfx.streams.size()))
+			if sfx.is_looping():
+				lines.append("Looping SFX")
+	else:
+		var music := def as Music
+		if music:
+			if not music.keywords.is_empty():
+				lines.append("Keywords: " + ", ".join(music.keywords))
+			lines.append("Type: " + ("Intro / Loop / End" if music.playback_type == Music.PlaybackType.LOOPED else "Normal"))
+	if lines.is_empty():
+		return _entry_name(def, sfx_tab)
+	return "\n".join(lines)
+
+func _search_score(def: Resource, sfx_tab: bool) -> int:
+	if search_query.is_empty():
+		return 0
+
+	var candidates: Array[String] = []
+	if not def:
+		candidates.append("null")
+	else:
+		candidates.append(_object_string(def, "tag"))
+		if def is SFX:
+			var sfx := def as SFX
+			for keyword in sfx.keywords:
+				candidates.append(str(keyword))
+			for stream in sfx.streams:
+				if stream:
+					candidates.append(stream.resource_path.get_file())
+		elif def is Music:
+			var music := def as Music
+			for keyword in music.keywords:
+				candidates.append(str(keyword))
+			for stream in [music.stream, music.loop_stream, music.end_stream]:
+				if stream:
+					candidates.append(stream.resource_path.get_file())
+
+	var best := -1
+	for candidate in candidates:
+		var score := AudioFuzzySearch.score(candidate, search_query)
+		if score > best:
+			best = score
+	return best
+
+# --- Selection and Shortcuts ---
 func _on_tab_changed(tab_idx: int) -> void:
 	is_editing_sfx = (tab_idx == 0)
 	current_selected_index = -1
+	_invalidate_preview()
 	_clear_details()
 
 func _on_sfx_selected(index: int) -> void:
-	current_selected_index = sfx_list.get_item_metadata(index)
+	current_selected_index = int(sfx_list.get_item_metadata(index))
 	is_editing_sfx = true
-	_populate_sfx_details(audio_library.sound_effects[current_selected_index])
+	_invalidate_preview()
+	if _is_valid_library_index(current_selected_index, true):
+		_populate_sfx_details(audio_library.sound_effects[current_selected_index])
 
 func _on_music_selected(index: int) -> void:
-	current_selected_index = music_list.get_item_metadata(index)
+	current_selected_index = int(music_list.get_item_metadata(index))
 	is_editing_sfx = false
-	_populate_music_details(audio_library.music_tracks[current_selected_index])
+	_invalidate_preview()
+	if _is_valid_library_index(current_selected_index, false):
+		_populate_music_details(audio_library.music_tracks[current_selected_index])
 
-func _clear_details() -> void:
-	for child in details_panel.get_children():
-		child.queue_free()
+func _is_valid_library_index(index: int, sfx_tab: bool) -> bool:
+	if not audio_library or index < 0:
+		return false
+	return index < (audio_library.sound_effects.size() if sfx_tab else audio_library.music_tracks.size())
 
-func _populate_sfx_details(sfx: SFX) -> void:
-	_clear_details()
-	if not sfx:
+func _on_list_gui_input(event: InputEvent, sfx_tab: bool) -> void:
+	if not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
 		return
 
+	is_editing_sfx = sfx_tab
+	var list := sfx_list if sfx_tab else music_list
+	var selected := list.get_selected_items()
+	if not selected.is_empty():
+		current_selected_index = int(list.get_item_metadata(selected[0]))
+
+	if key_event.ctrl_pressed and key_event.keycode == KEY_D:
+		_duplicate_selected()
+		list.accept_event()
+		return
+	if key_event.keycode == KEY_DELETE:
+		_delete_selected()
+		list.accept_event()
+		return
+	if key_event.ctrl_pressed and key_event.keycode == KEY_UP:
+		_move_selected(-1)
+		list.accept_event()
+		return
+	if key_event.ctrl_pressed and key_event.keycode == KEY_DOWN:
+		_move_selected(1)
+		list.accept_event()
+		return
+	if key_event.keycode == KEY_F2:
+		if is_instance_valid(tag_field):
+			tag_field.grab_focus()
+			tag_field.select_all()
+		list.accept_event()
+		return
+	if key_event.ctrl_pressed and key_event.keycode == KEY_F:
+		if is_instance_valid(search_bar):
+			search_bar.grab_focus()
+			search_bar.select_all()
+		list.accept_event()
+
+# --- Add / Delete / Duplicate / Reorder / Focus ---
+func _on_add_pressed() -> void:
+	if not audio_library:
+		return
+
+	var new_index := -1
+	if is_editing_sfx:
+		var new_sfx := SFX.new()
+		new_sfx.tag = "RENAME_ME!"
+		audio_library.sound_effects.append(new_sfx)
+		new_index = audio_library.sound_effects.size() - 1
+	else:
+		var new_music := Music.new()
+		new_music.tag = "RENAME_ME!"
+		audio_library.music_tracks.append(new_music)
+		new_index = audio_library.music_tracks.size() - 1
+
+	_commit_change()
+	_focus_entry(new_index, is_editing_sfx)
+
+func _delete_selected() -> void:
+	if not audio_library or current_selected_index < 0:
+		return
+
+	if is_editing_sfx:
+		if current_selected_index >= audio_library.sound_effects.size():
+			return
+		audio_library.sound_effects.remove_at(current_selected_index)
+	else:
+		if current_selected_index >= audio_library.music_tracks.size():
+			return
+		audio_library.music_tracks.remove_at(current_selected_index)
+
+	var remaining := audio_library.sound_effects.size() if is_editing_sfx else audio_library.music_tracks.size()
+	var focus_index := mini(current_selected_index, remaining - 1)
+	current_selected_index = -1
+	_commit_change()
+	_invalidate_preview()
+	_clear_details()
+	refresh_lists()
+	if focus_index >= 0:
+		_focus_entry(focus_index, is_editing_sfx)
+
+func _duplicate_selected() -> void:
+	if not audio_library or not _is_valid_library_index(current_selected_index, is_editing_sfx):
+		return
+
+	var new_index := -1
+	if is_editing_sfx:
+		var source := audio_library.sound_effects[current_selected_index]
+		if not source:
+			return
+		var copy := source.duplicate(true) as SFX
+		copy.tag = source.tag + " Copy"
+		audio_library.sound_effects.insert(current_selected_index + 1, copy)
+		new_index = current_selected_index + 1
+	else:
+		var source_music := audio_library.music_tracks[current_selected_index]
+		if not source_music:
+			return
+		var music_copy := source_music.duplicate(true) as Music
+		music_copy.tag = source_music.tag + " Copy"
+		audio_library.music_tracks.insert(current_selected_index + 1, music_copy)
+		new_index = current_selected_index + 1
+
+	_commit_change()
+	_focus_entry(new_index, is_editing_sfx)
+
+func _move_selected(direction: int) -> void:
+	if not audio_library or not _is_valid_library_index(current_selected_index, is_editing_sfx):
+		return
+
+	var target := current_selected_index + direction
+	if is_editing_sfx:
+		if target < 0 or target >= audio_library.sound_effects.size():
+			return
+		var temp := audio_library.sound_effects[current_selected_index]
+		audio_library.sound_effects[current_selected_index] = audio_library.sound_effects[target]
+		audio_library.sound_effects[target] = temp
+	else:
+		if target < 0 or target >= audio_library.music_tracks.size():
+			return
+		var temp_music := audio_library.music_tracks[current_selected_index]
+		audio_library.music_tracks[current_selected_index] = audio_library.music_tracks[target]
+		audio_library.music_tracks[target] = temp_music
+
+	_commit_change()
+	_focus_entry(target, is_editing_sfx)
+
+func _focus_entry(index: int, sfx_tab: bool) -> void:
+	if not audio_library or not _is_valid_library_index(index, sfx_tab):
+		return
+
+	if not search_query.is_empty():
+		search_query = ""
+		if is_instance_valid(search_bar):
+			search_bar.text = ""
+
+	is_editing_sfx = sfx_tab
+	if is_instance_valid(tab_container):
+		tab_container.current_tab = 0 if sfx_tab else 1
+	refresh_lists()
+
+	var list := sfx_list if sfx_tab else music_list
+	for i in range(list.item_count):
+		if int(list.get_item_metadata(i)) == index:
+			list.select(i)
+			list.ensure_current_is_visible()
+			current_selected_index = index
+			_invalidate_preview()
+			if sfx_tab:
+				_populate_sfx_details(audio_library.sound_effects[index])
+			else:
+				_populate_music_details(audio_library.music_tracks[index])
+			return
+
+# --- Drag and Drop Import ---
+func _on_files_dropped(files: PackedStringArray, sfx_tab: bool) -> void:
+	if not audio_library or files.is_empty():
+		return
+
+	var first_index := -1
+	for path in files:
+		if not ResourceLoader.exists(path):
+			push_warning("Dropped file does not exist: " + path)
+			continue
+		var stream := load(path) as AudioStream
+		if not stream:
+			push_warning("Dropped file is not an AudioStream: " + path)
+			continue
+
+		var base_name := path.get_file().get_basename()
+		if sfx_tab:
+			var sfx := SFX.new()
+			sfx.tag = base_name
+			sfx.streams.append(stream)
+			audio_library.sound_effects.append(sfx)
+			if first_index == -1:
+				first_index = audio_library.sound_effects.size() - 1
+		else:
+			var music := Music.new()
+			music.tag = base_name
+			music.stream = stream
+			audio_library.music_tracks.append(music)
+			if first_index == -1:
+				first_index = audio_library.music_tracks.size() - 1
+
+	if first_index == -1:
+		return
+
+	_commit_change()
+	_focus_entry(first_index, sfx_tab)
+
+# --- Details ---
+func _clear_details() -> void:
+	if not is_instance_valid(details_panel):
+		return
+	tag_field = null
+	keyword_field = null
+	for child in details_panel.get_children():
+		details_panel.remove_child(child)
+		child.queue_free()
+
+func _make_details_scroll() -> VBoxContainer:
 	var scroll = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -189,182 +590,192 @@ func _populate_sfx_details(sfx: SFX) -> void:
 	var vbox = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(vbox)
+	return vbox
 
-	# Header / Preview section
-	var header_lbl = Label.new()
-	header_lbl.text = "Editing SFX: " + (sfx.tag if not sfx.tag.is_empty() else "[Unnamed]")
-	header_lbl.add_theme_font_size_override("font_size", 18)
-	vbox.add_child(header_lbl)
+func _add_header(vbox: VBoxContainer, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 18)
+	vbox.add_child(label)
 
-	var preview_hbox = HBoxContainer.new()
-	vbox.add_child(preview_hbox)
+func _populate_sfx_details(sfx: SFX) -> void:
+	_clear_details()
+	if not sfx:
+		return
 
-	var preview_btn = Button.new()
-	preview_btn.text = "▶ Preview Sound Effect"
-	preview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_btn.pressed.connect(func():
-		var stream = sfx.get_next_stream()
-		if stream:
-			preview_player.stream = stream
-			preview_player.volume_db = sfx.volume_db
-			
-			# Apply base pitch scale combined with randomness offset
-			var final_pitch = sfx.pitch_scale + randf_range(-sfx.pitch_randomness, sfx.pitch_randomness)
-			preview_player.pitch_scale = final_pitch
-			
-			preview_player.play()
-	)
-	preview_hbox.add_child(preview_btn)
+	var vbox := _make_details_scroll()
+	_add_header(vbox, "Editing SFX: " + (sfx.tag if not sfx.tag.is_empty() else "[Unnamed]"))
+	_add_preview_controls(vbox, sfx, null)
 
-	var stop_btn = Button.new()
-	stop_btn.text = "⏹ Stop"
-	stop_btn.pressed.connect(func():
-		if preview_player.playing:
-			preview_player.stop()
-	)
-	preview_hbox.add_child(stop_btn)
-
-	# Tag Field
-	_add_input_field(vbox, "Tag Name:", sfx.tag, func(new_text):
+	tag_field = _add_input_field(vbox, "Tag Name:", sfx.tag, func(new_text: String):
 		sfx.tag = new_text
 		_commit_change()
-		refresh_lists()
+		_refresh_current_list_item()
 	)
+	keyword_field = _add_input_field(vbox, "Keywords:", PackedStringArray_to_comma_string(sfx.keywords), func(new_text: String):
+		sfx.keywords = comma_string_to_packed(new_text)
+		_commit_change()
+		_refresh_current_list_item()
+	)
+	keyword_field.tooltip_text = KEYWORDS_TOOLTIP
 
-	# Volume & Pitch Sliders
-	_add_slider_field(vbox, "Volume (dB):", sfx.volume_db, -50.0, 20.0, 0.5, func(val):
+	_add_slider_field(vbox, "Volume (dB):", sfx.volume_db, -50.0, 20.0, 0.5, func(val: float):
 		sfx.volume_db = val
 		_commit_change()
 	)
-
-	_add_slider_field(vbox, "Pitch Scale:", sfx.pitch_scale, 0.5, 2.0, 0.05, func(val):
+	_add_slider_field(vbox, "Pitch Scale:", sfx.pitch_scale, 0.5, 2.0, 0.05, func(val: float):
 		sfx.pitch_scale = val
 		_commit_change()
 	)
-
-	# Variation Settings Section
-	var var_sep = HSeparator.new()
+	var var_sep := HSeparator.new()
 	vbox.add_child(var_sep)
-	
-	var var_lbl = Label.new()
-	var_lbl.text = "Variation Settings"
-	var_lbl.add_theme_font_size_override("font_size", 14)
-	vbox.add_child(var_lbl)
+	_add_section_label(vbox, "Variation Settings")
 
-	_add_slider_field(vbox, "Pitch Randomness:", sfx.pitch_randomness, 0.0, 0.5, 0.01, func(val):
+	_add_checkbox_field(vbox, "Random Start Offset:", sfx.random_start_offset, func(pressed: bool):
+		sfx.random_start_offset = pressed
+		_commit_change()
+	)
+	_add_slider_field(vbox, "Pitch Randomness:", sfx.pitch_randomness, 0.0, 0.5, 0.01, func(val: float):
 		sfx.pitch_randomness = val
 		_commit_change()
 	)
 
-	# Variation Mode OptionButton
-	var mode_hbox = HBoxContainer.new()
-	var mode_lbl = Label.new()
+	var mode_hbox := HBoxContainer.new()
+	var mode_lbl := Label.new()
 	mode_lbl.text = "Variation Mode:"
-	mode_lbl.custom_minimum_size = Vector2(140, 0)
+	mode_lbl.custom_minimum_size = Vector2(160, 0)
 	mode_hbox.add_child(mode_lbl)
-
-	var mode_option = OptionButton.new()
+	var mode_option := OptionButton.new()
 	mode_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mode_option.add_item("Sequential", SFX.VariationMode.SEQUENTIAL)
 	mode_option.add_item("Random", SFX.VariationMode.RANDOM)
 	mode_option.add_item("Random Without Repeats", SFX.VariationMode.RANDOM_WITHOUT_REPEATS)
 	mode_option.select(sfx.variation_mode)
-	mode_option.item_selected.connect(func(idx):
+	mode_option.item_selected.connect(func(idx: int):
 		sfx.variation_mode = mode_option.get_item_id(idx)
 		_commit_change()
 	)
 	mode_hbox.add_child(mode_option)
 	vbox.add_child(mode_hbox)
 
-	# Streams Management Section
-	var stream_sep = HSeparator.new()
+	var spatial_sep := HSeparator.new()
+	vbox.add_child(spatial_sep)
+	_add_section_label(vbox, "Spatial Settings")
+
+	_add_slider_field(vbox, "Max Distance:", sfx.max_distance, 0.0, 4096.0, 1.0, func(val: float):
+		sfx.max_distance = val
+		_commit_change()
+	)
+	_add_slider_field(vbox, "2D Attenuation:", sfx.attenuation_2d, 0.0, 2.0, 0.05, func(val: float):
+		sfx.attenuation_2d = val
+		_commit_change()
+	)
+	_add_slider_field(vbox, "Panning Strength:", sfx.panning_strength, 0.0, 2.0, 0.05, func(val: float):
+		sfx.panning_strength = val
+		_commit_change()
+	)
+
+	var attenuation_hbox := HBoxContainer.new()
+	var attenuation_lbl := Label.new()
+	attenuation_lbl.text = "3D Attenuation:"
+	attenuation_lbl.custom_minimum_size = Vector2(160, 0)
+	attenuation_hbox.add_child(attenuation_lbl)
+	var attenuation_option := OptionButton.new()
+	attenuation_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	attenuation_option.add_item("Inverse Distance", AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE)
+	attenuation_option.add_item("Inverse Square", AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE)
+	attenuation_option.add_item("Logarithmic", AudioStreamPlayer3D.ATTENUATION_LOGARITHMIC)
+	attenuation_option.add_item("Disabled", AudioStreamPlayer3D.ATTENUATION_DISABLED)
+	attenuation_option.select(sfx.attenuation_model_3d)
+	attenuation_option.item_selected.connect(func(idx: int):
+		sfx.attenuation_model_3d = attenuation_option.get_item_id(idx)
+		_commit_change()
+	)
+	attenuation_hbox.add_child(attenuation_option)
+	vbox.add_child(attenuation_hbox)
+
+	var stream_sep := HSeparator.new()
 	vbox.add_child(stream_sep)
 
-	var stream_header = HBoxContainer.new()
-	var str_lbl = Label.new()
-	str_lbl.text = "Audio Streams (" + str(sfx.streams.size()) + ")"
-	str_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stream_header.add_child(str_lbl)
+	var stream_header := HBoxContainer.new()
+	var stream_lbl := Label.new()
+	stream_lbl.text = "Audio Streams (" + str(sfx.streams.size()) + ")"
+	stream_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stream_header.add_child(stream_lbl)
 
-	var add_stream_btn = Button.new()
+	var add_stream_btn := Button.new()
 	add_stream_btn.text = "+ Add Empty Stream"
 	add_stream_btn.pressed.connect(func():
 		sfx.streams.append(null)
 		_commit_change()
 		_populate_sfx_details(sfx)
+		_refresh_current_list_item()
 	)
 	stream_header.add_child(add_stream_btn)
 	vbox.add_child(stream_header)
 
 	for i in range(sfx.streams.size()):
-		var stream_row = HBoxContainer.new()
+		var stream_index := i
+		var stream_row := HBoxContainer.new()
 
-		# Index Label (#1, #2, etc.)
-		var idx_lbl = Label.new()
-		idx_lbl.text = "#" + str(i + 1)
+		var idx_lbl := Label.new()
+		idx_lbl.text = "#" + str(stream_index + 1)
 		idx_lbl.custom_minimum_size = Vector2(35, 0)
 		stream_row.add_child(idx_lbl)
 
-		# Move Up Button
-		var up_btn = Button.new()
+		var up_btn := Button.new()
 		up_btn.text = "▲"
-		up_btn.disabled = (i == 0)
+		up_btn.disabled = (stream_index == 0)
 		up_btn.pressed.connect(func():
-			var temp = sfx.streams[i]
-			sfx.streams[i] = sfx.streams[i - 1]
-			sfx.streams[i - 1] = temp
+			var temp = sfx.streams[stream_index]
+			sfx.streams[stream_index] = sfx.streams[stream_index - 1]
+			sfx.streams[stream_index - 1] = temp
 			_commit_change()
 			_populate_sfx_details(sfx)
 		)
 		stream_row.add_child(up_btn)
 
-		# Move Down Button
-		var down_btn = Button.new()
+		var down_btn := Button.new()
 		down_btn.text = "▼"
-		down_btn.disabled = (i == sfx.streams.size() - 1)
+		down_btn.disabled = (stream_index == sfx.streams.size() - 1)
 		down_btn.pressed.connect(func():
-			var temp = sfx.streams[i]
-			sfx.streams[i] = sfx.streams[i + 1]
-			sfx.streams[i + 1] = temp
+			var temp = sfx.streams[stream_index]
+			sfx.streams[stream_index] = sfx.streams[stream_index + 1]
+			sfx.streams[stream_index + 1] = temp
 			_commit_change()
 			_populate_sfx_details(sfx)
 		)
 		stream_row.add_child(down_btn)
 
-		# Native Godot Editor Resource Picker
-		var picker = EditorResourcePicker.new()
-		picker.base_type = "AudioStream"
-		picker.edited_resource = sfx.streams[i]
-		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-		# Explicit File Name Label
-		var name_lbl = Label.new()
-		var current_stream = sfx.streams[i]
-		name_lbl.text = current_stream.resource_path.get_file() if current_stream and not current_stream.resource_path.is_empty() else "[No File Assigned]"
+		var name_lbl := Label.new()
+		var current_stream = sfx.streams[stream_index]
+		name_lbl.text = _stream_file_name(current_stream)
 		name_lbl.custom_minimum_size = Vector2(140, 0)
-
-		picker.resource_changed.connect(func(res):
-			sfx.streams[i] = res
-			if res and not res.resource_path.is_empty():
-				name_lbl.text = res.resource_path.get_file()
-			else:
-				name_lbl.text = "[No File Assigned]"
-			_commit_change()
-		)
-
 		stream_row.add_child(name_lbl)
+
+		var picker := EditorResourcePicker.new()
+		picker.base_type = "AudioStream"
+		picker.edited_resource = current_stream
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.resource_changed.connect(func(res):
+			sfx.streams[stream_index] = res
+			name_lbl.text = _stream_file_name(res)
+			_commit_change()
+			_set_preview_streams(sfx, null)
+			_refresh_current_list_item()
+		)
 		stream_row.add_child(picker)
 
-		# Remove Stream Button
-		var remove_btn = Button.new()
+		var remove_btn := Button.new()
 		remove_btn.text = "✕"
 		remove_btn.pressed.connect(func():
-			sfx.streams.remove_at(i)
+			sfx.streams.remove_at(stream_index)
 			_commit_change()
 			_populate_sfx_details(sfx)
+			_refresh_current_list_item()
 		)
 		stream_row.add_child(remove_btn)
-		
+
 		vbox.add_child(stream_row)
 
 func _populate_music_details(music: Music) -> void:
@@ -372,98 +783,246 @@ func _populate_music_details(music: Music) -> void:
 	if not music:
 		return
 
-	var scroll = ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	details_panel.add_child(scroll)
+	var vbox := _make_details_scroll()
+	_add_header(vbox, "Editing Music Track: " + (music.tag if not music.tag.is_empty() else "[Unnamed]"))
+	_add_preview_controls(vbox, null, music)
 
-	var vbox = VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(vbox)
-
-	var header_lbl = Label.new()
-	header_lbl.text = "Editing Music Track: " + (music.tag if not music.tag.is_empty() else "[Unnamed]")
-	header_lbl.add_theme_font_size_override("font_size", 18)
-	vbox.add_child(header_lbl)
-
-	var preview_hbox = HBoxContainer.new()
-	vbox.add_child(preview_hbox)
-
-	var preview_btn = Button.new()
-	preview_btn.text = "▶ Preview Track"
-	preview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_btn.pressed.connect(func():
-		if music.stream:
-			preview_player.stream = music.stream
-			preview_player.volume_db = music.volume_db
-			preview_player.pitch_scale = music.pitch_scale
-			preview_player.play()
-	)
-	preview_hbox.add_child(preview_btn)
-
-	var stop_btn = Button.new()
-	stop_btn.text = "⏹ Stop"
-	stop_btn.pressed.connect(func():
-		if preview_player.playing:
-			preview_player.stop()
-	)
-	preview_hbox.add_child(stop_btn)
-
-	_add_input_field(vbox, "Tag Name:", music.tag, func(new_text):
+	tag_field = _add_input_field(vbox, "Tag Name:", music.tag, func(new_text: String):
 		music.tag = new_text
 		_commit_change()
-		refresh_lists()
+		_refresh_current_list_item()
 	)
+	keyword_field = _add_input_field(vbox, "Keywords:", PackedStringArray_to_comma_string(music.keywords), func(new_text: String):
+		music.keywords = comma_string_to_packed(new_text)
+		_commit_change()
+		_refresh_current_list_item()
+	)
+	keyword_field.tooltip_text = KEYWORDS_TOOLTIP
 
-	_add_slider_field(vbox, "Volume (dB):", music.volume_db, -50.0, 20.0, 0.5, func(val):
+	var type_hbox := HBoxContainer.new()
+	var type_lbl := Label.new()
+	type_lbl.text = "Playback Type:"
+	type_lbl.custom_minimum_size = Vector2(160, 0)
+	type_hbox.add_child(type_lbl)
+	var type_option := OptionButton.new()
+	type_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	type_option.add_item("Normal", Music.PlaybackType.NORMAL)
+	type_option.add_item("Intro / Loop / End", Music.PlaybackType.LOOPED)
+	type_option.select(music.playback_type)
+	type_option.item_selected.connect(func(idx: int):
+		music.playback_type = type_option.get_item_id(idx)
+		_commit_change()
+		_set_preview_streams(null, music)
+		_populate_music_details(music)
+	)
+	type_hbox.add_child(type_option)
+	vbox.add_child(type_hbox)
+
+	_add_slider_field(vbox, "Volume (dB):", music.volume_db, -50.0, 20.0, 0.5, func(val: float):
 		music.volume_db = val
 		_commit_change()
 	)
-
-	_add_slider_field(vbox, "Pitch Scale:", music.pitch_scale, 0.5, 2.0, 0.05, func(val):
+	_add_slider_field(vbox, "Pitch Scale:", music.pitch_scale, 0.5, 2.0, 0.05, func(val: float):
 		music.pitch_scale = val
 		_commit_change()
 	)
 
-	var stream_sep = HSeparator.new()
+	var stream_sep := HSeparator.new()
 	vbox.add_child(stream_sep)
+	_add_section_label(vbox, "Music Streams")
 
-	var str_lbl = Label.new()
-	str_lbl.text = "Music Stream File:"
-	vbox.add_child(str_lbl)
-
-	var picker = EditorResourcePicker.new()
-	picker.base_type = "AudioStream"
-	picker.edited_resource = music.stream
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picker.resource_changed.connect(func(res):
+	_add_resource_picker(vbox, "Main Stream:", music.stream, func(res):
 		music.stream = res
 		_commit_change()
+		_set_preview_streams(null, music)
+		_refresh_current_list_item()
 	)
-	vbox.add_child(picker)
 
-func _add_input_field(parent: Control, label_text: String, current_value: String, callback: Callable) -> void:
-	var hbox = HBoxContainer.new()
-	var lbl = Label.new()
+	if music.playback_type == Music.PlaybackType.LOOPED:
+		_add_resource_picker(vbox, "Loop Stream:", music.loop_stream, func(res):
+			music.loop_stream = res
+			_commit_change()
+			_set_preview_streams(null, music)
+			_refresh_current_list_item()
+		)
+		_add_resource_picker(vbox, "End Stream:", music.end_stream, func(res):
+			music.end_stream = res
+			_commit_change()
+			_set_preview_streams(null, music)
+			_refresh_current_list_item()
+		)
+
+# --- Preview Controls ---
+func _add_preview_controls(vbox: VBoxContainer, sfx: SFX, music: Music) -> void:
+	_set_preview_streams(sfx, music)
+
+	var preview_hbox := HBoxContainer.new()
+	vbox.add_child(preview_hbox)
+
+	var preview_btn := Button.new()
+	preview_btn.text = "▶ Preview"
+	preview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_btn.pressed.connect(func(): _play_preview(0))
+	preview_hbox.add_child(preview_btn)
+
+	var stop_btn := Button.new()
+	stop_btn.text = "⏹ Stop"
+	stop_btn.pressed.connect(_invalidate_preview)
+	preview_hbox.add_child(stop_btn)
+
+	var prev_btn := Button.new()
+	prev_btn.text = "◀"
+	prev_btn.disabled = preview_streams.size() <= 1
+	prev_btn.pressed.connect(func(): _step_preview(-1))
+	preview_hbox.add_child(prev_btn)
+
+	var next_btn := Button.new()
+	next_btn.text = "▶"
+	next_btn.disabled = preview_streams.size() <= 1
+	next_btn.pressed.connect(func(): _step_preview(1))
+	preview_hbox.add_child(next_btn)
+
+	if sfx and preview_streams.size() > 1:
+		var random_btn := Button.new()
+		random_btn.text = "Random"
+		random_btn.pressed.connect(func(): _play_preview(randi() % preview_streams.size()))
+		preview_hbox.add_child(random_btn)
+
+		var audition_btn := Button.new()
+		audition_btn.text = "Play All"
+		audition_btn.pressed.connect(_start_audition)
+		preview_hbox.add_child(audition_btn)
+
+	var loop_btn := CheckButton.new()
+	loop_btn.text = "Loop"
+	loop_btn.button_pressed = preview_loop
+	loop_btn.toggled.connect(func(pressed: bool): preview_loop = pressed)
+	preview_hbox.add_child(loop_btn)
+
+func _set_preview_streams(sfx: SFX, music: Music) -> void:
+	preview_sfx = sfx
+	preview_streams.clear()
+	preview_stream_index = 0
+	preview_offset = 0.0
+
+	if sfx:
+		for stream in sfx.streams:
+			if stream:
+				preview_streams.append(stream)
+	elif music:
+		if music.stream:
+			preview_streams.append(music.stream)
+		if music.playback_type == Music.PlaybackType.LOOPED:
+			if music.loop_stream:
+				preview_streams.append(music.loop_stream)
+			if music.end_stream:
+				preview_streams.append(music.end_stream)
+
+func _play_preview(index: int) -> void:
+	_play_preview_internal(index, true)
+
+func _play_preview_internal(index: int, cancel_audition: bool) -> void:
+	if preview_streams.is_empty() or not is_instance_valid(preview_player):
+		return
+
+	if cancel_audition:
+		preview_token += 1
+		preview_is_audition = false
+
+	preview_stream_index = wrapi(index, 0, preview_streams.size())
+	var stream: AudioStream = preview_streams[preview_stream_index]
+	preview_offset = 0.0
+	if preview_sfx and preview_sfx.random_start_offset and stream.get_length() > 0.5:
+		preview_offset = randf_range(0.0, stream.get_length() - 0.5)
+
+	preview_player.stream = stream
+	var music_def := _current_music_def()
+	if preview_sfx:
+		preview_player.volume_db = preview_sfx.volume_db
+		preview_player.pitch_scale = preview_sfx.pitch_scale + randf_range(-preview_sfx.pitch_randomness, preview_sfx.pitch_randomness)
+	else:
+		preview_player.volume_db = music_def.volume_db if music_def else 0.0
+		preview_player.pitch_scale = music_def.pitch_scale if music_def else 1.0
+
+	preview_player.play(preview_offset)
+	_reset_meter()
+
+func _current_music_def() -> Music:
+	if not audio_library or not _is_valid_library_index(current_selected_index, false):
+		return null
+	return audio_library.music_tracks[current_selected_index]
+
+func _step_preview(direction: int) -> void:
+	if preview_streams.is_empty():
+		return
+	_play_preview(preview_stream_index + direction)
+
+func _start_audition() -> void:
+	if preview_streams.size() < 2:
+		return
+	preview_token += 1
+	preview_is_audition = true
+	audition_index = 0
+	audition_token = preview_token
+	_play_preview_internal(audition_index, false)
+
+func _on_preview_finished() -> void:
+	if preview_is_audition and audition_token == preview_token:
+		audition_index += 1
+		if audition_index < preview_streams.size():
+			_play_preview_internal(audition_index, false)
+		else:
+			preview_is_audition = false
+			_reset_meter()
+		return
+
+	if preview_loop and not preview_streams.is_empty() and is_instance_valid(preview_player):
+		preview_player.play(preview_offset)
+		return
+
+	_reset_meter()
+
+func _invalidate_preview() -> void:
+	preview_token += 1
+	preview_is_audition = false
+	if is_instance_valid(preview_player) and preview_player.playing:
+		preview_player.stop()
+	_reset_meter()
+
+func _reset_meter() -> void:
+	if is_instance_valid(level_meter):
+		level_meter.reset()
+
+# --- Small UI Builders ---
+func _add_section_label(parent: Control, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 14)
+	parent.add_child(label)
+
+func _add_input_field(parent: Control, label_text: String, current_value: String, callback: Callable) -> LineEdit:
+	var hbox := HBoxContainer.new()
+	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(140, 0)
+	lbl.custom_minimum_size = Vector2(160, 0)
 	hbox.add_child(lbl)
 
-	var line_edit = LineEdit.new()
+	var line_edit := LineEdit.new()
 	line_edit.text = current_value
 	line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line_edit.text_changed.connect(callback)
 	hbox.add_child(line_edit)
 	parent.add_child(hbox)
+	return line_edit
 
 func _add_slider_field(parent: Control, label_text: String, current_value: float, min_val: float, max_val: float, step_val: float, callback: Callable) -> void:
-	var hbox = HBoxContainer.new()
-	var lbl = Label.new()
+	var hbox := HBoxContainer.new()
+	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(140, 0)
+	lbl.custom_minimum_size = Vector2(160, 0)
 	hbox.add_child(lbl)
 
-	var slider = HSlider.new()
+	var slider := HSlider.new()
 	slider.min_value = min_val
 	slider.max_value = max_val
 	slider.step = step_val
@@ -471,18 +1030,18 @@ func _add_slider_field(parent: Control, label_text: String, current_value: float
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	var spin = SpinBox.new()
+	var spin := SpinBox.new()
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.step = step_val
 	spin.value = current_value
 	spin.custom_minimum_size = Vector2(90, 0)
 
-	slider.value_changed.connect(func(val):
+	slider.value_changed.connect(func(val: float):
 		spin.set_value_no_signal(val)
 		callback.call(val)
 	)
-	spin.value_changed.connect(func(val):
+	spin.value_changed.connect(func(val: float):
 		slider.set_value_no_signal(val)
 		callback.call(val)
 	)
@@ -491,49 +1050,50 @@ func _add_slider_field(parent: Control, label_text: String, current_value: float
 	hbox.add_child(spin)
 	parent.add_child(hbox)
 
-func _on_add_pressed() -> void:
-	if not audio_library:
-		return
-	
-	if is_editing_sfx:
-		var new_sfx = SFX.new()
-		new_sfx.tag = "RENAME_ME!"
-		audio_library.sound_effects.append(new_sfx)
-	else:
-		var new_music = Music.new()
-		new_music.tag = "RENAME_ME!"
-		audio_library.music_tracks.append(new_music)
-	
-	# Mark resource as modified, save to disk, and update editor inspector
-	audio_library.emit_changed()
-	audio_library.notify_property_list_changed()
-	_save_resource(audio_library)
-	
-	refresh_lists()
-	EditorInterface.get_inspector().update_tree()
+func _add_checkbox_field(parent: Control, label_text: String, checked: bool, callback: Callable) -> CheckButton:
+	var hbox := HBoxContainer.new()
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(160, 0)
+	hbox.add_child(label)
+	var checkbox := CheckButton.new()
+	checkbox.button_pressed = checked
+	checkbox.toggled.connect(callback)
+	hbox.add_child(checkbox)
+	parent.add_child(hbox)
+	return checkbox
 
-func _on_delete_pressed() -> void:
-	if not audio_library or current_selected_index == -1:
-		return
-		
-	if is_editing_sfx and current_selected_index < audio_library.sound_effects.size():
-		audio_library.sound_effects.remove_at(current_selected_index)
-	elif not is_editing_sfx and current_selected_index < audio_library.music_tracks.size():
-		audio_library.music_tracks.remove_at(current_selected_index)
-	
-	current_selected_index = -1
-	
-	# Mark resource as modified, save to disk, and update editor inspector
-	audio_library.emit_changed()
-	audio_library.notify_property_list_changed()
-	_save_resource(audio_library)
-	
-	refresh_lists()
-	_clear_details()
-	EditorInterface.get_inspector().update_tree()
+func _add_resource_picker(parent: Control, label_text: String, resource: Resource, callback: Callable) -> void:
+	var hbox := HBoxContainer.new()
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(160, 0)
+	hbox.add_child(label)
 
-func _on_search_text_changed(new_text: String) -> void:
-	search_query = new_text.strip_edges().to_lower()
-	current_selected_index = -1
-	refresh_lists()
-	_clear_details()
+	var picker := EditorResourcePicker.new()
+	picker.base_type = "AudioStream"
+	picker.edited_resource = resource
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.resource_changed.connect(callback)
+	hbox.add_child(picker)
+	parent.add_child(hbox)
+
+func _object_string(obj: Object, property: String) -> String:
+	var value: Variant = obj.get(property)
+	return str(value) if value != null else ""
+
+func _stream_file_name(stream: AudioStream) -> String:
+	if stream and not stream.resource_path.is_empty():
+		return stream.resource_path.get_file()
+	return "[No File Assigned]"
+
+func PackedStringArray_to_comma_string(values: PackedStringArray) -> String:
+	return ", ".join(values)
+
+func comma_string_to_packed(value: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	for part in value.split(",", false):
+		var trimmed := part.strip_edges()
+		if not trimmed.is_empty():
+			result.append(trimmed)
+	return result

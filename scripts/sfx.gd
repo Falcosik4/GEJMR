@@ -9,6 +9,7 @@ enum VariationMode {
 }
 
 @export var tag: String
+@export var keywords: PackedStringArray = []
 @export var streams: Array[AudioStream]:
 	set(value):
 		streams = value
@@ -22,6 +23,12 @@ enum VariationMode {
 @export_group("Audio Settings")
 @export_range(0.5, 2.0, 0.05) var pitch_scale: float = 1.0
 @export_range(-50.0, 20.0, 0.5) var volume_db: float = 0.0
+
+@export_group("Spatial Settings")
+@export_range(0.0, 4096.0, 1.0) var max_distance: float = 256.0
+@export_range(0.0, 2.0, 0.05) var attenuation_2d: float = 1.0
+@export var attenuation_model_3d: AudioStreamPlayer3D.AttenuationModel = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+@export_range(0.0, 2.0, 0.05) var panning_strength: float = 1.0
 
 # Internal state tracking
 var _sequential_index: int = 0
@@ -55,3 +62,20 @@ func get_next_stream() -> AudioStream:
 			return _remaining_pool.pop_back()
 			
 	return streams[0]
+
+static func stream_loops(stream: AudioStream) -> bool:
+	if not stream:
+		return false
+	if stream is AudioStreamWAV:
+		return (stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED
+	if stream is AudioStreamOggVorbis:
+		return (stream as AudioStreamOggVorbis).loop
+	if stream is AudioStreamMP3:
+		return (stream as AudioStreamMP3).loop
+	return false
+
+func is_looping() -> bool:
+	for stream in streams:
+		if SFX.stream_loops(stream):
+			return true
+	return false

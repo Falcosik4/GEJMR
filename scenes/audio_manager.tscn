@@ -4,16 +4,9 @@
 [ext_resource type="Resource" uid="uid://c3poo3ancif5n" path="res://resources/audio_library.tres" id="2_liach"]
 [ext_resource type="Script" uid="uid://y3mflpcw0ksn" path="res://scripts/audio_settings.gd" id="3_3asnw"]
 
-[sub_resource type="AudioStreamPolyphonic" id="AudioStreamPolyphonic_fceot"]
-polyphony = 128
-
 [node name="AudioManager" type="Node" unique_id=1351915469]
 script = ExtResource("1_8qd8g")
 audio_library = ExtResource("2_liach")
-
-[node name="SFX" type="AudioStreamPlayer" parent="." unique_id=283751167]
-stream = SubResource("AudioStreamPolyphonic_fceot")
-bus = &"SFX"
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=1194427100]
 process_mode = 3

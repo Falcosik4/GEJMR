@@ -1,6 +1,18 @@
 extends Node
 
-@onready var sfx_player: AudioStreamPlayer = $SFX
+const AUDIO_SETTINGS_PATH: String = "user://audio_settings.cfg"
+
+enum BgmPhase { NONE, INTRO, LOOP, END }
+
+signal sfx_played(tag: String, player: Node)
+signal sfx_stopped(tag: String)
+signal bgm_started(tag: String)
+signal bgm_stopped(tag: String)
+signal bgm_paused(tag: String)
+signal bgm_resumed(tag: String)
+signal bgm_phase_changed(tag: String, phase: BgmPhase)
+signal bus_volume_changed(bus_name: String, linear: float)
+
 @export var audio_library: AudioLibrary
 
 @export_category("Audio Buses")
@@ -9,20 +21,29 @@ extends Node
 
 @onready var settings: Control = %Settings
 
+var active_sfx_players: Array[Node] = []
+
 # Dual BGM players for smooth crossfading
 var bgm_player_1: AudioStreamPlayer
 var bgm_player_2: AudioStreamPlayer
 var active_bgm_player: AudioStreamPlayer
+var bgm_tween: Tween
+var _bgm_request_id: int = 0
+var bgm_tag: String = ""
+var bgm_music_def: Music
+var bgm_phase: BgmPhase = BgmPhase.NONE
+var bgm_is_paused: bool = false
 
 func _ready() -> void:
-	audio_library = load("res://resources/audio_library.tres")
-	
-	# Auto-assign polyphonic stream if you forgot to set it in the editor scene
-	if not sfx_player.stream is AudioStreamPolyphonic:
-		sfx_player.stream = AudioStreamPolyphonic.new()
+	if not audio_library:
+		var fallback_path := "res://resources/audio_library.tres"
+		if ResourceLoader.exists(fallback_path):
+			audio_library = load(fallback_path) as AudioLibrary
+		else:
+			push_warning("No AudioLibrary assigned to AudioManager.")
 
-	if not sfx_player.playing:
-		sfx_player.play()
+	_warn_if_bus_missing(sfx_bus)
+	_warn_if_bus_missing(bgm_bus)
 
 	# Initialize BGM crossfading players programmatically for plug-and-play ease
 	bgm_player_1 = AudioStreamPlayer.new()
@@ -32,14 +53,22 @@ func _ready() -> void:
 	bgm_player_2 = AudioStreamPlayer.new()
 	bgm_player_2.bus = bgm_bus
 	add_child(bgm_player_2)
-	
+
+	bgm_player_1.finished.connect(func(): _on_bgm_player_finished(bgm_player_1))
+	bgm_player_2.finished.connect(func(): _on_bgm_player_finished(bgm_player_2))
+
 	active_bgm_player = bgm_player_1
+	load_audio_settings()
 
 func _process(delta: float) -> void:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		settings.visible = false
 	else:
 		settings.visible = true
+
+func _warn_if_bus_missing(bus_name: String) -> void:
+	if AudioServer.get_bus_index(bus_name) == -1:
+		push_warning("Audio bus [" + bus_name + "] not found in AudioBusLayout.")
 
 # --- Lookup Helpers ---
 func _get_audio_sfx(_tag: String) -> SFX:
@@ -75,92 +104,170 @@ func _get_audio_music(_tag: String) -> Music:
 	return null
 
 # --- SFX Playback & Control ---
-func play_sfx(_tag: String, bus_override: String = "") -> AudioStreamPlayer:
-	var sound_def = _get_audio_sfx(_tag)
+func play_sfx(_tag: String) -> AudioStreamPlayer:
+	var sound_def: SFX = _get_audio_sfx(_tag)
 	if not sound_def:
 		return null
-		
-	var stream = sound_def.get_next_stream()
+
+	var stream: AudioStream = sound_def.get_next_stream()
 	if not stream:
 		return null
 
-	var player = AudioStreamPlayer.new()
-	player.stream = stream
-	player.volume_db = sound_def.volume_db
-	player.pitch_scale = sound_def.pitch_scale + randf_range(-sound_def.pitch_randomness, sound_def.pitch_randomness)
-	player.bus = bus_override if not bus_override.is_empty() else sfx_bus
-
-	# Calculate random start offset if enabled and stream is long enough (> 0.5s)
-	var from_position: float = 0.0
-	if sound_def.random_start_offset and stream.get_length() > 0.5:
-		from_position = randf_range(0.0, stream.get_length() - 0.5)
+	var player := AudioStreamPlayer.new()
+	_prepare_sfx_player(player, sound_def, _tag, stream)
 
 	var parent_node = get_tree().current_scene
 	if not parent_node:
 		parent_node = get_tree().root
-
 	parent_node.add_child(player)
-	
-	if player.is_inside_tree():
-		player.finished.connect(player.queue_free)
-		player.play(from_position)
-	else:
-		player.tree_entered.connect(func():
-			if is_instance_valid(player):
-				player.finished.connect(player.queue_free)
-				player.play(from_position)
-		, CONNECT_ONE_SHOT)
-	
+
+	var from_position := _random_start_offset(sound_def, stream)
+	_start_registered_sfx(player, from_position, _tag, sound_def.is_looping())
 	return player
 
-func play_sfx_at_2d(_tag: String, world_position: Vector2, bus_override: String = "") -> AudioStreamPlayer2D:
-	return _play_positional_sfx(_tag, world_position, AudioStreamPlayer2D, get_tree().root, bus_override) as AudioStreamPlayer2D
+func play_sfx_at_2d(_tag: String, position: Variant) -> AudioStreamPlayer2D:
+	var parent_node: Node
+	var target_position: Variant = Vector2.ZERO
+	var use_global_position := true
 
-func play_sfx_at_3d(_tag: String, world_position: Vector3, bus_override: String = "") -> AudioStreamPlayer3D:
-	return _play_positional_sfx(_tag, world_position, AudioStreamPlayer3D, get_tree().current_scene, bus_override) as AudioStreamPlayer3D
+	if position is Node2D:
+		parent_node = position
+		use_global_position = false
+	elif position is Vector2:
+		parent_node = get_tree().current_scene if get_tree().current_scene else get_tree().root
+		target_position = position
+	else:
+		printerr("play_sfx_at_2d expects a Node2D or Vector2, got type ", typeof(position))
+		return null
 
-func _play_positional_sfx(_tag: String, world_position, player_class, parent_node: Node, bus_override: String = "") -> Node:
-	var sound_def = _get_audio_sfx(_tag)
+	return _play_positional_sfx(_tag, target_position, AudioStreamPlayer2D, parent_node, use_global_position) as AudioStreamPlayer2D
+
+func play_sfx_at_3d(_tag: String, position: Variant) -> AudioStreamPlayer3D:
+	var parent_node: Node
+	var target_position: Variant = Vector3.ZERO
+	var use_global_position := true
+
+	if position is Node3D:
+		parent_node = position
+		use_global_position = false
+	elif position is Vector3:
+		parent_node = get_tree().current_scene if get_tree().current_scene else get_tree().root
+		target_position = position
+	else:
+		printerr("play_sfx_at_3d expects a Node3D or Vector3, got type ", typeof(position))
+		return null
+
+	return _play_positional_sfx(_tag, target_position, AudioStreamPlayer3D, parent_node, use_global_position) as AudioStreamPlayer3D
+
+func _play_positional_sfx(_tag: String, target_position: Variant, player_class, parent_node: Node, use_global_position: bool = true) -> Node:
+	if not is_instance_valid(parent_node):
+		return null
+
+	var sound_def: SFX = _get_audio_sfx(_tag)
 	if not sound_def:
 		return null
-		
-	var stream = sound_def.get_next_stream()
+
+	var stream: AudioStream = sound_def.get_next_stream()
 	if not stream:
 		return null
 
 	var player = player_class.new()
+	_prepare_sfx_player(player, sound_def, _tag, stream)
+	_apply_spatial_settings(player, sound_def)
+
+	parent_node.add_child.call_deferred(player)
+
+	var from_position := _random_start_offset(sound_def, stream)
+	if player.is_inside_tree():
+		_apply_player_position(player, target_position, use_global_position)
+		_start_registered_sfx(player, from_position, _tag, sound_def.is_looping())
+	else:
+		player.tree_entered.connect(func():
+			if is_instance_valid(player) and is_instance_valid(parent_node):
+				_apply_player_position(player, target_position, use_global_position)
+				_start_registered_sfx(player, from_position, _tag, sound_def.is_looping())
+		, CONNECT_ONE_SHOT)
+
+	return player
+
+func _prepare_sfx_player(player, sound_def: SFX, tag: String, stream: AudioStream) -> void:
 	player.stream = stream
 	player.volume_db = sound_def.volume_db
 	player.pitch_scale = sound_def.pitch_scale + randf_range(-sound_def.pitch_randomness, sound_def.pitch_randomness)
-	player.bus = bus_override if not bus_override.is_empty() else sfx_bus
+	player.bus = sfx_bus
 
-	# Calculate random start offset if enabled and stream is long enough (> 0.5s)
-	var from_position: float = 0.0
-	if sound_def.random_start_offset and stream.get_length() > 0.5:
-		from_position = randf_range(0.0, stream.get_length() - 0.5)
+	active_sfx_players.append(player)
+	player.set_meta("sfx_tag", tag)
+	player.set_meta("looping", sound_def.is_looping())
+	player.set_meta("stopping", false)
+	player.tree_exiting.connect(func():
+		active_sfx_players.erase(player)
+	)
 
-	parent_node.add_child.call_deferred(player)
-	
-	if player.is_inside_tree():
-		player.global_position = world_position
-		player.finished.connect(player.queue_free)
+func _start_registered_sfx(player, from_position: float, tag: String, loop: bool) -> void:
+	player.connect("finished", func():
+		_on_sfx_finished(player, tag, loop, from_position)
+	)
+	player.play(from_position)
+	sfx_played.emit(tag, player)
+
+func _on_sfx_finished(player, tag: String, loop: bool, from_position: float) -> void:
+	if not is_instance_valid(player):
+		return
+	if player.get_meta("stopping", false):
+		return
+
+	if loop:
 		player.play(from_position)
 	else:
-		player.tree_entered.connect(func():
-			if is_instance_valid(player):
-				player.global_position = world_position
-				player.finished.connect(player.queue_free)
-				player.play(from_position)
-		, CONNECT_ONE_SHOT)
-	
-	return player
+		active_sfx_players.erase(player)
+		player.queue_free()
+		sfx_stopped.emit(tag)
+
+func _random_start_offset(sound_def: SFX, stream: AudioStream) -> float:
+	if sound_def.random_start_offset and stream.get_length() > 0.5:
+		return randf_range(0.0, stream.get_length() - 0.5)
+	return 0.0
+
+func _apply_player_position(player: Node, target_position: Variant, use_global_position: bool) -> void:
+	if use_global_position:
+		player.set("global_position", target_position)
+	else:
+		player.set("position", target_position)
+
+func _apply_spatial_settings(player, sound_def: SFX) -> void:
+	if player is AudioStreamPlayer2D:
+		player.max_distance = sound_def.max_distance
+		player.attenuation = sound_def.attenuation_2d
+		player.panning_strength = sound_def.panning_strength
+	elif player is AudioStreamPlayer3D:
+		player.max_distance = sound_def.max_distance
+		player.attenuation_model = sound_def.attenuation_model_3d
+		player.panning_strength = sound_def.panning_strength
 
 func stop_sfx(player: Node) -> void:
-	if is_instance_valid(player):
-		if player is AudioStreamPlayer or player is AudioStreamPlayer2D or player is AudioStreamPlayer3D:
-			if player.playing:
-				player.stop()
-			player.queue_free()
+	if not is_instance_valid(player):
+		return
+	if not (player is AudioStreamPlayer or player is AudioStreamPlayer2D or player is AudioStreamPlayer3D):
+		return
+
+	var tag := str(player.get_meta("sfx_tag", ""))
+	player.set_meta("stopping", true)
+	if player.playing:
+		player.call("stop")
+	active_sfx_players.erase(player)
+	player.queue_free()
+	if not tag.is_empty():
+		sfx_stopped.emit(tag)
+
+func stop_all_sfx(include_looping: bool = false) -> void:
+	for player in active_sfx_players.duplicate():
+		if not is_instance_valid(player):
+			active_sfx_players.erase(player)
+			continue
+		if not include_looping and player.get_meta("looping", false):
+			continue
+		stop_sfx(player)
 
 # --- Smooth BGM Crossfading System ---
 func play_bgm(tag: String, fade_duration: float = 1.0) -> void:
@@ -168,54 +275,216 @@ func play_bgm(tag: String, fade_duration: float = 1.0) -> void:
 		stop_bgm(fade_duration)
 		return
 
-	var music_def = _get_audio_music(tag)
+	var music_def: Music = _get_audio_music(tag)
 	if not music_def or not music_def.stream:
 		return
-
-	# If the requested track tag is already playing actively, do nothing
-	if active_bgm_player and active_bgm_player.has_meta("current_tag") and active_bgm_player.get_meta("current_tag") == tag and active_bgm_player.playing:
+	if not bgm_player_1 or not bgm_player_2:
 		return
 
-	var inactive_bgm_player = bgm_player_2 if active_bgm_player == bgm_player_1 else bgm_player_1
+	for player in [bgm_player_1, bgm_player_2]:
+		if player and player.playing and player.volume_db > -79.9 and player.has_meta("current_tag") and player.get_meta("current_tag") == tag and bgm_phase != BgmPhase.END:
+			return
 
-	inactive_bgm_player.stream = music_def.stream
-	inactive_bgm_player.pitch_scale = music_def.pitch_scale
-	inactive_bgm_player.volume_db = -80.0
-	inactive_bgm_player.set_meta("current_tag", tag)
-	inactive_bgm_player.play()
+	_cancel_bgm_tween()
+	_bgm_request_id += 1
+	var request_id := _bgm_request_id
 
-	var tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	
-	if active_bgm_player and active_bgm_player.playing:
-		tween.tween_property(active_bgm_player, "volume_db", -80.0, fade_duration)
-	
-	tween.tween_property(inactive_bgm_player, "volume_db", music_def.volume_db, fade_duration)
-	
-	await tween.finished
-	
-	if active_bgm_player and active_bgm_player != inactive_bgm_player:
-		active_bgm_player.stop()
-		active_bgm_player.remove_meta("current_tag")
-	
-	active_bgm_player = inactive_bgm_player
+	var old_player := active_bgm_player
+	var new_player := bgm_player_2 if old_player == bgm_player_1 else bgm_player_1
+	if new_player.playing:
+		new_player.stop()
 
-func stop_bgm(fade_duration: float = 1.0) -> void:
-	if not active_bgm_player or not active_bgm_player.playing:
+	var initial_stream := music_def.stream
+	var initial_phase := BgmPhase.LOOP
+	if music_def.playback_type == Music.PlaybackType.LOOPED and music_def.stream:
+		if music_def.loop_stream:
+			initial_phase = BgmPhase.INTRO
+		else:
+			initial_phase = BgmPhase.LOOP
+
+	new_player.stream = initial_stream
+	new_player.pitch_scale = music_def.pitch_scale
+	new_player.volume_db = -80.0
+	new_player.stream_paused = false
+	new_player.set_meta("current_tag", tag)
+	new_player.set_meta("stopping", false)
+	active_bgm_player = new_player
+	bgm_tag = tag
+	bgm_music_def = music_def
+	bgm_is_paused = false
+	new_player.play()
+
+	_set_bgm_phase(initial_phase)
+	bgm_started.emit(tag)
+
+	bgm_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if old_player and old_player.playing:
+		bgm_tween.tween_property(old_player, "volume_db", -80.0, fade_duration)
+	bgm_tween.tween_property(new_player, "volume_db", music_def.volume_db, fade_duration)
+	bgm_tween.set_parallel(false)
+	bgm_tween.tween_callback(func():
+		_finish_bgm_fade(request_id, old_player, new_player)
+	)
+
+func stop_bgm(fade_duration: float = 1.0, hard_stop: bool = false) -> void:
+	if bgm_phase == BgmPhase.END and not hard_stop:
+		stop_bgm(0.0, true)
 		return
 
-	var tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tween.tween_property(active_bgm_player, "volume_db", -80.0, fade_duration)
-	await tween.finished
-	active_bgm_player.stop()
-	active_bgm_player.remove_meta("current_tag")
+	if hard_stop:
+		_clear_bgm_state(true)
+		return
+
+	var has_playing_player := false
+	for player in [bgm_player_1, bgm_player_2]:
+		if player and player.playing:
+			has_playing_player = true
+			break
+	if not has_playing_player:
+		return
+
+	_cancel_bgm_tween()
+	_bgm_request_id += 1
+	var request_id := _bgm_request_id
+
+	bgm_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	for player in [bgm_player_1, bgm_player_2]:
+		if player and player.playing:
+			bgm_tween.tween_property(player, "volume_db", -80.0, fade_duration)
+
+	bgm_tween.set_parallel(false)
+	bgm_tween.tween_callback(func():
+		_on_bgm_fade_out_finished(request_id)
+	)
 
 func pause_bgm() -> void:
-	if active_bgm_player:
-		active_bgm_player.stream_paused = true
+	if bgm_is_paused:
+		return
+	bgm_is_paused = true
+	for player in [bgm_player_1, bgm_player_2]:
+		if player:
+			player.stream_paused = true
+	if not bgm_tag.is_empty():
+		bgm_paused.emit(bgm_tag)
 
 func resume_bgm() -> void:
-	if active_bgm_player:
+	if not bgm_is_paused:
+		return
+	bgm_is_paused = false
+	for player in [bgm_player_1, bgm_player_2]:
+		if player:
+			player.stream_paused = false
+	if not bgm_tag.is_empty():
+		bgm_resumed.emit(bgm_tag)
+
+func get_current_bgm_tag() -> String:
+	return bgm_tag
+
+func get_bgm_phase() -> BgmPhase:
+	return bgm_phase
+
+func is_bgm_playing() -> bool:
+	if bgm_phase == BgmPhase.NONE or bgm_is_paused:
+		return false
+	return (bgm_player_1 and bgm_player_1.playing) or (bgm_player_2 and bgm_player_2.playing)
+
+func is_bgm_paused() -> bool:
+	return bgm_is_paused
+
+func _set_bgm_phase(phase: BgmPhase) -> void:
+	bgm_phase = phase
+	bgm_phase_changed.emit(bgm_tag, phase)
+
+func _on_bgm_player_finished(player: AudioStreamPlayer) -> void:
+	if player != active_bgm_player or not bgm_music_def:
+		return
+	if player.get_meta("stopping", false):
+		return
+
+	match bgm_phase:
+		BgmPhase.INTRO:
+			if bgm_music_def.playback_type == Music.PlaybackType.LOOPED and bgm_music_def.loop_stream:
+				player.stream = bgm_music_def.loop_stream
+			player.play()
+			_set_bgm_phase(BgmPhase.LOOP)
+		BgmPhase.LOOP:
+			player.play()
+		BgmPhase.END:
+			if player.get_meta("end_request_id", -1) == _bgm_request_id:
+				_finalize_bgm_stop()
+		BgmPhase.NONE:
+			pass
+
+func _on_bgm_fade_out_finished(request_id: int) -> void:
+	if request_id != _bgm_request_id:
+		return
+
+	for player in [bgm_player_1, bgm_player_2]:
+		if player and player != active_bgm_player:
+			player.stop()
+			if player.has_meta("current_tag"):
+				player.remove_meta("current_tag")
+
+	if bgm_music_def and bgm_music_def.playback_type == Music.PlaybackType.LOOPED and bgm_music_def.end_stream and active_bgm_player:
+		active_bgm_player.stream = bgm_music_def.end_stream
+		active_bgm_player.volume_db = bgm_music_def.volume_db
 		active_bgm_player.stream_paused = false
+		active_bgm_player.set_meta("stopping", false)
+		active_bgm_player.set_meta("end_request_id", request_id)
+		active_bgm_player.play()
+		_set_bgm_phase(BgmPhase.END)
+	else:
+		_finalize_bgm_stop()
+
+func _finalize_bgm_stop() -> void:
+	_clear_bgm_state(true)
+
+func _clear_bgm_state(emit_stopped: bool) -> void:
+	var stopped_tag := bgm_tag
+
+	_cancel_bgm_tween()
+	_bgm_request_id += 1
+
+	for player in [bgm_player_1, bgm_player_2]:
+		if not player:
+			continue
+		player.set_meta("stopping", true)
+		player.stop()
+		player.stream_paused = false
+		if player.has_meta("current_tag"):
+			player.remove_meta("current_tag")
+		if player.has_meta("end_request_id"):
+			player.remove_meta("end_request_id")
+		player.set_meta("stopping", false)
+
+	bgm_tag = ""
+	bgm_music_def = null
+	bgm_phase = BgmPhase.NONE
+	bgm_is_paused = false
+	active_bgm_player = bgm_player_1
+	bgm_tween = null
+
+	if emit_stopped and not stopped_tag.is_empty():
+		bgm_stopped.emit(stopped_tag)
+
+func _cancel_bgm_tween() -> void:
+	if is_instance_valid(bgm_tween) and bgm_tween.is_running():
+		bgm_tween.kill()
+	bgm_tween = null
+
+func _finish_bgm_fade(request_id: int, old_player: AudioStreamPlayer, new_player: AudioStreamPlayer) -> void:
+	if request_id != _bgm_request_id:
+		return
+
+	if is_instance_valid(old_player) and old_player != new_player:
+		old_player.stop()
+		if old_player.has_meta("current_tag"):
+			old_player.remove_meta("current_tag")
+
+	if is_instance_valid(new_player):
+		active_bgm_player = new_player
+
+	bgm_tween = null
 
 # --- Bus Volume Helpers (Linear to dB for Options Menus) ->
 func set_bus_volume_linear(bus_name: String, linear_value: float) -> void:
@@ -223,17 +492,33 @@ func set_bus_volume_linear(bus_name: String, linear_value: float) -> void:
 	if bus_idx == -1:
 		printerr("Audio bus [", bus_name, "] not found!")
 		return
-	
-	var db_value = linear_to_db(clamp(linear_value, 0.0001, 1.0)) if linear_value > 0.0 else -80.0
+
+	var clamped := clampf(linear_value, 0.0, 1.0)
+	var db_value = linear_to_db(clamp(clamped, 0.0001, 1.0)) if clamped > 0.0 else -80.0
 	AudioServer.set_bus_volume_db(bus_idx, db_value)
+	bus_volume_changed.emit(bus_name, clamped)
 
 func get_bus_volume_linear(bus_name: String) -> float:
 	var bus_idx = AudioServer.get_bus_index(bus_name)
 	if bus_idx == -1:
 		printerr("Audio bus [", bus_name, "] not found!")
 		return 0.0
-	
+
 	return db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
+
+func save_audio_settings() -> void:
+	var config := ConfigFile.new()
+	for bus_name in ["Master", sfx_bus, bgm_bus]:
+		if AudioServer.get_bus_index(bus_name) != -1:
+			config.set_value("volumes", bus_name, get_bus_volume_linear(bus_name))
+	config.save(AUDIO_SETTINGS_PATH)
+
+func load_audio_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(AUDIO_SETTINGS_PATH) != OK:
+		return
+	for bus_name in config.get_section_keys("volumes"):
+		set_bus_volume_linear(bus_name, float(config.get_value("volumes", bus_name, 1.0)))
 
 
 func _on_button_pressed() -> void:
