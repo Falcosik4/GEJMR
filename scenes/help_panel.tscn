@@ -44,12 +44,39 @@ layout_mode = 2
 text = "Controls"
 horizontal_alignment = 1
 
-[node name="ControlsText" type="Label" parent="Panel/VBox" unique_id=1239657738]
+[node name="Controls" type="MarginContainer" parent="Panel/VBox" unique_id=1311979552]
 layout_mode = 2
-text = "Move        WASD / Arrows
-Interact    E
-Pause       Esc"
-autowrap_mode = 3
+theme_override_constants/margin_left = 75
+theme_override_constants/margin_right = 75
+
+[node name="Vbox" type="VBoxContainer" parent="Panel/VBox/Controls" unique_id=1886591952]
+layout_mode = 2
+
+[node name="Move" type="HBoxContainer" parent="Panel/VBox/Controls/Vbox" unique_id=790487032]
+layout_mode = 2
+alignment = 1
+
+[node name="Name" type="Label" parent="Panel/VBox/Controls/Vbox/Move" unique_id=409873757]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Move"
+
+[node name="Key" type="Label" parent="Panel/VBox/Controls/Vbox/Move" unique_id=1312319057]
+layout_mode = 2
+text = "WASD"
+
+[node name="Interact" type="HBoxContainer" parent="Panel/VBox/Controls/Vbox" unique_id=154270803]
+layout_mode = 2
+alignment = 1
+
+[node name="Name" type="Label" parent="Panel/VBox/Controls/Vbox/Interact" unique_id=663831588]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Interact"
+
+[node name="Key" type="Label" parent="Panel/VBox/Controls/Vbox/Interact" unique_id=810468218]
+layout_mode = 2
+text = "E"
 
 [node name="Hint" type="Label" parent="Panel/VBox" unique_id=1422352126]
 modulate = Color(1, 1, 1, 0.6)
