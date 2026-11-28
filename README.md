@@ -15,8 +15,9 @@ implementation details.
 | --- | --- | --- |
 | `AudioManager` | `scenes/audio_manager.tscn` → `scripts/audio_manager.gd` | Tagged SFX playback, positional SFX, crossfading BGM, bus volumes, and settings persistence. Contains no UI. |
 | `GameManager` | `scripts/game_manager.gd` | Menu/play/pause state, global shortcuts, scene transitions, and the shared pause menu. |
+| `Debug` | `scenes/debug_overlay.tscn` → `scripts/debug.gd` | Debug-build-only overlay with extensible stat lines. Toggle with the `debug_toggle` input action. |
 
-Both are registered in `project.godot` under `[autoload]` and are available
+All three are registered in `project.godot` under `[autoload]` and are available
 from any script without `preload()` or `instance()`.
 
 ### GameManager API
@@ -38,7 +39,7 @@ from any script without `preload()` or `instance()`.
 | Member | Use |
 | --- | --- |
 | `audio_library` | Library used for tag lookups. Falls back to `res://resources/audio_library.tres`. |
-| `sfx_bus` / `bgm_bus` | Bus names used for SFX and BGM players. Defaults to `SFX` and `Music`. |
+| `master_bus` / `sfx_bus` / `bgm_bus` | Bus names used for master volume, SFX and BGM. Defaults to `Master`, `SFX` and `Music`. |
 | `play_sfx(tag)` | Plays a non-positional SFX and returns its player. |
 | `play_sfx_at_2d(tag, Node2D or Vector2)` | Plays a 2D positional SFX. |
 | `play_sfx_at_3d(tag, Node3D or Vector3)` | Plays a 3D positional SFX. |
@@ -70,6 +71,34 @@ GameManager.resume_game()
 GameManager.back_to_menu()
 ```
 
+### Debug autoload
+
+`Debug` is hidden in release builds. Add a temporary line from any script:
+
+```gdscript
+Debug.set_stat("Enemies", enemies.size())
+Debug.clear_stat("Enemies")
+```
+
+Add a line that recalculates itself on every refresh:
+
+```gdscript
+Debug.add_provider("Score", func(): return score)
+Debug.remove_provider("Score")
+```
+
+Built-in lines cover FPS, game state, current scene, BGM, and active SFX count.
+To add another built-in line, add one `add_provider()` call in
+`scripts/debug.gd`.
+
+## Settings panel
+
+`scenes/settings_panel.tscn` is shared by the main menu and the pause menu. It
+covers volume, fullscreen, VSync, FPS cap, and a reset button. Audio values go
+through `AudioManager`; video values are stored in `user://video_settings.cfg`.
+The pause menu also has a Controls overlay in `scenes/help_panel.tscn` with
+placeholder text to replace.
+
 ## Audio library
 
 Sounds are data resources, not hardcoded paths:
@@ -87,8 +116,9 @@ search and preview through a selected bus with a level meter.
 Changes are saved back to the resource.
 
 Bus names come from `default_bus_layout.tres`: `Master`, `SFX` and `Music` by
-default. If you rename them, update `AudioManager.sfx_bus` and
-`AudioManager.bgm_bus` on the autoload as well.
+default. If you rename them, update `AudioManager.master_bus`,
+`AudioManager.sfx_bus` and `AudioManager.bgm_bus` on the autoload as well. The
+settings panel reads those exported names automatically.
 
 ## After forking checklist
 
@@ -98,8 +128,8 @@ default. If you rename them, update `AudioManager.sfx_bus` and
 - [ ] Remove or repurpose the `Back to Menu` demo button in `scenes/main.tscn`.
 - [ ] Replace the sample files in `sounds/` and rebuild `resources/audio_library.tres` with your own unique tags.
 - [ ] Update or remove demo tags (`wow`, `fart`, `stone`, `amen`, `bm`) and the `F10` audio test scene if you do not need them.
-- [ ] Verify `Master`, `SFX` and `Music` buses exist and match `AudioManager.sfx_bus` / `bgm_bus`.
-- [ ] Confirm `AudioManager` and `GameManager` are enabled in **Project Settings → Autoload**.
+- [ ] Verify `Master`, `SFX` and `Music` buses exist and match `AudioManager.master_bus` / `sfx_bus` / `bgm_bus`.
+- [ ] Confirm `AudioManager`, `GameManager` and `Debug` are enabled in **Project Settings → Autoload**.
 - [ ] Confirm `Audio Manager Editor` is enabled in **Project Settings → Plugins**.
 - [ ] Wire your UI callbacks to `GameManager.start_game()`, `pause_game()`, `resume_game()`, `back_to_menu()`, `restart_game()`, and `quit_game()`.
 - [ ] Test: menu → Play, `Esc` pause/resume, Settings sliders, `F10`, Back to Menu and volume persistence after restarting the project.

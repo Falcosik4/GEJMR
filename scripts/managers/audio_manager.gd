@@ -32,6 +32,8 @@ signal bus_volume_changed(bus_name: String, linear: float)
 @export var audio_library: AudioLibrary
 
 @export_category("Audio Buses")
+## Name of the audio bus used for the master volume.
+@export var master_bus: String = "Master"
 ## Name of the audio bus used for SFX players.
 @export var sfx_bus: String = "SFX"
 ## Name of the audio bus used for BGM players.
@@ -59,6 +61,7 @@ func _ready() -> void:
 		else:
 			push_warning("No AudioLibrary assigned to AudioManager.")
 
+	_warn_if_bus_missing(master_bus)
 	_warn_if_bus_missing(sfx_bus)
 	_warn_if_bus_missing(bgm_bus)
 
@@ -561,13 +564,13 @@ func get_bus_volume_linear(bus_name: String) -> float:
 
 	return db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
 
-## Saves Master, SFX, and Music bus volumes to [code]AUDIO_SETTINGS_PATH[/code].
+## Saves the configured master, SFX, and Music bus volumes to [code]AUDIO_SETTINGS_PATH[/code].
 ##
 ## Buses that do not exist in the current layout are skipped. Call this from
 ## settings UI handlers after changing a volume.
 func save_audio_settings() -> void:
 	var config := ConfigFile.new()
-	for bus_name in ["Master", sfx_bus, bgm_bus]:
+	for bus_name in [master_bus, sfx_bus, bgm_bus]:
 		if AudioServer.get_bus_index(bus_name) != -1:
 			config.set_value("volumes", bus_name, get_bus_volume_linear(bus_name))
 	config.save(AUDIO_SETTINGS_PATH)

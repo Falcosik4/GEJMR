@@ -23,6 +23,7 @@ signal state_changed(state: State)
 var state: State = State.MENU
 ## The shared pause menu instance. Do not instance [code]pause_menu.tscn[/code] in game scenes.
 var pause_menu: CanvasLayer
+var _mouse_mode_before_pause: int = Input.MOUSE_MODE_VISIBLE
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -33,13 +34,14 @@ func _ready() -> void:
 	pause_menu.hide()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F10:
-		open_audio_test()
-		get_viewport().set_input_as_handled()
-		return
+	if OS.is_debug_build():
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F10:
+			open_audio_test()
+			get_viewport().set_input_as_handled()
+			return
 
 	if event.is_action_pressed("ui_cancel"):
-		if _hide_visible_settings_panel():
+		if _hide_visible_overlay():
 			get_viewport().set_input_as_handled()
 			return
 		if state == State.PLAYING:
@@ -51,7 +53,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Starts the game by loading [code]scene_path[/code].
 ##
-## Unpauses the tree, hides the pause menu and any settings panels, changes
+## Unpauses the tree, hides the pause menu and any overlay panels, changes
 ## state to [code]State.PLAYING[/code], then changes the current scene.
 ## Defaults to [code]MAIN_GAME_SCENE[/code].
 func start_game(scene_path: String = MAIN_GAME_SCENE) -> void:
@@ -86,19 +88,21 @@ func pause_game() -> void:
 	if state != State.PLAYING:
 		return
 	get_tree().paused = true
+	_mouse_mode_before_pause = Input.get_mouse_mode()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	pause_menu.show()
 	_set_state(State.PAUSED)
 
-## Hides settings panels and the pause menu, then unpauses the tree.
+## Hides overlay panels and the pause menu, then unpauses the tree.
 ##
 ## Only works from [code]State.PAUSED[/code].
 func resume_game() -> void:
 	if state != State.PAUSED:
 		return
-	_hide_all_settings_panels()
+	_hide_all_overlays()
 	pause_menu.hide()
 	get_tree().paused = false
+	Input.set_mouse_mode(_mouse_mode_before_pause)
 	_set_state(State.PLAYING)
 
 ## Quits the game.
@@ -113,17 +117,17 @@ func _prepare_scene_change() -> void:
 	get_tree().paused = false
 	if pause_menu:
 		pause_menu.hide()
-	_hide_all_settings_panels()
+	_hide_all_overlays()
 
-func _hide_visible_settings_panel() -> bool:
-	for panel in get_tree().get_nodes_in_group("settings_panel"):
+func _hide_visible_overlay() -> bool:
+	for panel in get_tree().get_nodes_in_group("overlay_panel"):
 		if panel is Control and panel.visible:
 			panel.hide()
 			return true
 	return false
 
-func _hide_all_settings_panels() -> void:
-	for panel in get_tree().get_nodes_in_group("settings_panel"):
+func _hide_all_overlays() -> void:
+	for panel in get_tree().get_nodes_in_group("overlay_panel"):
 		if panel is Control:
 			panel.hide()
 

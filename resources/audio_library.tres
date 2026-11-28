@@ -1,10 +1,10 @@
 [gd_resource type="Resource" script_class="AudioLibrary" format=3 uid="uid://c3poo3ancif5n"]
 
-[ext_resource type="Script" uid="uid://b4e3y5mqgcb7y" path="res://scripts/music.gd" id="1_q7acc"]
+[ext_resource type="Script" uid="uid://b4e3y5mqgcb7y" path="res://scripts/audio/music.gd" id="1_q7acc"]
 [ext_resource type="AudioStream" uid="uid://c5lkvlxnlgplt" path="res://sounds/drum_loop.mp3" id="2_hvytk"]
 [ext_resource type="AudioStream" uid="uid://bsfyr7dd7bd4u" path="res://sounds/black midi - ascending forth cover.mp3" id="3_72jes"]
-[ext_resource type="Script" uid="uid://csbfdp27g53sv" path="res://scripts/audio_library.gd" id="4_qmcs3"]
-[ext_resource type="Script" uid="uid://d07f15qj6euyv" path="res://scripts/sfx.gd" id="5_jgf1q"]
+[ext_resource type="Script" uid="uid://csbfdp27g53sv" path="res://scripts/audio/audio_library.gd" id="4_qmcs3"]
+[ext_resource type="Script" uid="uid://d07f15qj6euyv" path="res://scripts/audio/sfx.gd" id="5_jgf1q"]
 [ext_resource type="AudioStream" uid="uid://cdwjem3o2e2bp" path="res://sounds/acoustic-kick.wav" id="6_n52gk"]
 [ext_resource type="AudioStream" uid="uid://5q0xlrq1s4wf" path="res://sounds/stereo-snare-hit.wav" id="7_wpbyn"]
 [ext_resource type="AudioStream" uid="uid://btjfgghjlq4do" path="res://sounds/wow.mp3" id="8_2neud"]
