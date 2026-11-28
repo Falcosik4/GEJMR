@@ -1,13 +1,11 @@
 extends Node3D
 
-const TEST_AUDIO_LIBRARY = preload("uid://c3poo3ancif5n")
-
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
-	AudioManager.audio_library = TEST_AUDIO_LIBRARY
+	AudioManager.audio_library = load("res://resources/audio_library.tres")
 	AudioManager.play_sfx("wow")
 	AudioManager.play_bgm("amen", 0.0)
 	await get_tree().create_timer(5).timeout

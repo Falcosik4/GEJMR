@@ -1,50 +1,62 @@
 [gd_resource type="Resource" script_class="AudioLibrary" format=3 uid="uid://c3poo3ancif5n"]
 
-[ext_resource type="Script" uid="uid://b4e3y5mqgcb7y" path="res://scripts/music.gd" id="1_wdse5"]
-[ext_resource type="AudioStream" uid="uid://c5lkvlxnlgplt" path="res://sounds/drum_loop.mp3" id="2_ym8em"]
-[ext_resource type="AudioStream" uid="uid://bsfyr7dd7bd4u" path="res://sounds/black midi - ascending forth cover.mp3" id="3_jaogm"]
-[ext_resource type="Script" uid="uid://csbfdp27g53sv" path="res://scripts/audio_library.gd" id="4_wn3ju"]
-[ext_resource type="Script" uid="uid://d07f15qj6euyv" path="res://scripts/sfx.gd" id="5_ikubc"]
-[ext_resource type="AudioStream" uid="uid://cdwjem3o2e2bp" path="res://sounds/acoustic-kick.wav" id="6_wn3ju"]
-[ext_resource type="AudioStream" uid="uid://5q0xlrq1s4wf" path="res://sounds/stereo-snare-hit.wav" id="7_gt0mf"]
-[ext_resource type="AudioStream" uid="uid://btjfgghjlq4do" path="res://sounds/wow.mp3" id="8_43goc"]
-[ext_resource type="Resource" uid="uid://b05hvcfwd60c6" path="res://farts.tres" id="9_dud1y"]
+[ext_resource type="Script" uid="uid://b4e3y5mqgcb7y" path="res://scripts/music.gd" id="1_q7acc"]
+[ext_resource type="AudioStream" uid="uid://c5lkvlxnlgplt" path="res://sounds/drum_loop.mp3" id="2_hvytk"]
+[ext_resource type="AudioStream" uid="uid://bsfyr7dd7bd4u" path="res://sounds/black midi - ascending forth cover.mp3" id="3_72jes"]
+[ext_resource type="Script" uid="uid://csbfdp27g53sv" path="res://scripts/audio_library.gd" id="4_qmcs3"]
+[ext_resource type="Script" uid="uid://d07f15qj6euyv" path="res://scripts/sfx.gd" id="5_jgf1q"]
+[ext_resource type="AudioStream" uid="uid://cdwjem3o2e2bp" path="res://sounds/acoustic-kick.wav" id="6_n52gk"]
+[ext_resource type="AudioStream" uid="uid://5q0xlrq1s4wf" path="res://sounds/stereo-snare-hit.wav" id="7_wpbyn"]
+[ext_resource type="AudioStream" uid="uid://btjfgghjlq4do" path="res://sounds/wow.mp3" id="8_2neud"]
+[ext_resource type="AudioStream" uid="uid://dpw5jgkqbilvd" path="res://sounds/fart1.mp3" id="9_b3gf6"]
+[ext_resource type="AudioStream" uid="uid://ykop8rkra63i" path="res://sounds/fart2.mp3" id="10_8i5ql"]
+[ext_resource type="AudioStream" uid="uid://dw2s0j8vmip7l" path="res://sounds/fart3.mp3" id="11_4adfn"]
+[ext_resource type="AudioStream" uid="uid://dyo3ncnocv2a6" path="res://sounds/fart4.mp3" id="12_rwtp3"]
+[ext_resource type="AudioStream" uid="uid://6mwlsa252l73" path="res://sounds/fart5.mp3" id="13_ban20"]
 
 [sub_resource type="Resource" id="Resource_w3w2s"]
-script = ExtResource("1_wdse5")
+script = ExtResource("1_q7acc")
 tag = "amen"
-stream = ExtResource("2_ym8em")
+stream = ExtResource("2_hvytk")
 volume_db = -17.5
 metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
 
 [sub_resource type="Resource" id="Resource_3753a"]
-script = ExtResource("1_wdse5")
+script = ExtResource("1_q7acc")
 tag = "bm"
-stream = ExtResource("3_jaogm")
+stream = ExtResource("3_72jes")
 volume_db = -6.5
 metadata/_custom_type_script = "uid://b4e3y5mqgcb7y"
 
 [sub_resource type="Resource" id="Resource_dk7ao"]
-script = ExtResource("5_ikubc")
+script = ExtResource("5_jgf1q")
 tag = "kick"
-streams = Array[AudioStream]([ExtResource("6_wn3ju")])
+streams = Array[AudioStream]([ExtResource("6_n52gk")])
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
 
 [sub_resource type="Resource" id="Resource_oasep"]
-script = ExtResource("5_ikubc")
+script = ExtResource("5_jgf1q")
 tag = "snare-hit"
-streams = Array[AudioStream]([ExtResource("7_gt0mf")])
+streams = Array[AudioStream]([ExtResource("7_wpbyn")])
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
 
-[sub_resource type="Resource" id="Resource_mtsxw"]
-script = ExtResource("5_ikubc")
-tag = "wow"
-streams = Array[AudioStream]([ExtResource("8_43goc")])
+[sub_resource type="Resource" id="Resource_o5540"]
+script = ExtResource("5_jgf1q")
+tag = "fart"
+streams = Array[AudioStream]([ExtResource("9_b3gf6"), ExtResource("10_8i5ql"), ExtResource("11_4adfn"), ExtResource("12_rwtp3"), ExtResource("13_ban20")])
+variation_mode = 2
+pitch_randomness = 0.02
 pitch_scale = 0.95
+volume_db = 0.5
 metadata/_custom_type_script = "uid://d07f15qj6euyv"
+
+[sub_resource type="Resource" id="Resource_ikubc"]
+script = ExtResource("5_jgf1q")
+tag = "wow"
+streams = Array[AudioStream]([ExtResource("8_2neud")])
 
 [resource]
-script = ExtResource("4_wn3ju")
-sound_effects = Array[ExtResource("5_ikubc")]([SubResource("Resource_dk7ao"), SubResource("Resource_oasep"), SubResource("Resource_mtsxw"), ExtResource("9_dud1y")])
-music_tracks = Array[ExtResource("1_wdse5")]([SubResource("Resource_w3w2s"), SubResource("Resource_3753a")])
+script = ExtResource("4_qmcs3")
+sound_effects = Array[ExtResource("5_jgf1q")]([SubResource("Resource_dk7ao"), SubResource("Resource_oasep"), SubResource("Resource_o5540"), SubResource("Resource_ikubc")])
+music_tracks = Array[ExtResource("1_q7acc")]([SubResource("Resource_w3w2s"), SubResource("Resource_3753a")])
 metadata/_custom_type_script = "uid://csbfdp27g53sv"

@@ -59,12 +59,12 @@ func _build_ui() -> void:
 	music_list.item_selected.connect(_on_music_selected)
 	tab_container.add_child(music_list)
 
-	# Action Buttons (Add / Remove)
+	# Action Buttons (Add / Delete / Save / Refresh)
 	var btn_hbox = HBoxContainer.new()
 	left_vbox.add_child(btn_hbox)
 
 	var add_btn = Button.new()
-	add_btn.text = "Add New"
+	add_btn.text = "Add"
 	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_btn.pressed.connect(_on_add_pressed)
 	btn_hbox.add_child(add_btn)
@@ -75,11 +75,43 @@ func _build_ui() -> void:
 	delete_btn.pressed.connect(_on_delete_pressed)
 	btn_hbox.add_child(delete_btn)
 
+	var save_btn = Button.new()
+	save_btn.text = "Save"
+	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_btn.pressed.connect(func():
+		_commit_change()
+		print("AudioLibrary manually saved.")
+	)
+	btn_hbox.add_child(save_btn)
+
+	var refresh_btn = Button.new()
+	refresh_btn.text = "Refresh"
+	refresh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	refresh_btn.pressed.connect(_on_refresh_pressed)
+	btn_hbox.add_child(refresh_btn)
+
 	# --- Right Pane: Details & Preview ---
 	details_panel = VBoxContainer.new()
 	details_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_layout.add_child(details_panel)
+
+func _on_refresh_pressed() -> void:
+	if not audio_library or audio_library.resource_path.is_empty():
+		print("No resource path found to refresh from.")
+		return
+	
+	# Force reload from disk, ignoring memory cache to pick up external changes
+	var reloaded = ResourceLoader.load(audio_library.resource_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	if reloaded is AudioLibrary:
+		audio_library = reloaded
+		current_selected_index = -1
+		refresh_lists()
+		_clear_details()
+		EditorInterface.get_inspector().update_tree()
+		print("AudioLibrary successfully refreshed from disk.")
+	else:
+		print("Failed to reload AudioLibrary from disk.")
 
 func set_audio_library(library: AudioLibrary) -> void:
 	audio_library = library
@@ -90,12 +122,10 @@ func _save_resource(resource: Resource) -> void:
 		ResourceSaver.save(resource, resource.resource_path)
 		EditorInterface.get_resource_filesystem().update_file(resource.resource_path)
 
-func _commit_change(sub_resource: Resource = null) -> void:
+func _commit_change() -> void:
 	if audio_library:
 		audio_library.emit_changed()
 		_save_resource(audio_library)
-		if sub_resource:
-			_save_resource(sub_resource)
 		
 func refresh_lists() -> void:
 	if not audio_library:
@@ -166,8 +196,12 @@ func _populate_sfx_details(sfx: SFX) -> void:
 	header_lbl.add_theme_font_size_override("font_size", 18)
 	vbox.add_child(header_lbl)
 
+	var preview_hbox = HBoxContainer.new()
+	vbox.add_child(preview_hbox)
+
 	var preview_btn = Button.new()
 	preview_btn.text = "▶ Preview Sound Effect"
+	preview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_btn.pressed.connect(func():
 		var stream = sfx.get_next_stream()
 		if stream:
@@ -180,24 +214,32 @@ func _populate_sfx_details(sfx: SFX) -> void:
 			
 			preview_player.play()
 	)
-	vbox.add_child(preview_btn)
+	preview_hbox.add_child(preview_btn)
+
+	var stop_btn = Button.new()
+	stop_btn.text = "⏹ Stop"
+	stop_btn.pressed.connect(func():
+		if preview_player.playing:
+			preview_player.stop()
+	)
+	preview_hbox.add_child(stop_btn)
 
 	# Tag Field
 	_add_input_field(vbox, "Tag Name:", sfx.tag, func(new_text):
 		sfx.tag = new_text
-		_commit_change(sfx)
+		_commit_change()
 		refresh_lists()
 	)
 
 	# Volume & Pitch Sliders
 	_add_slider_field(vbox, "Volume (dB):", sfx.volume_db, -50.0, 20.0, 0.5, func(val):
 		sfx.volume_db = val
-		_commit_change(sfx)
+		_commit_change()
 	)
 
 	_add_slider_field(vbox, "Pitch Scale:", sfx.pitch_scale, 0.5, 2.0, 0.05, func(val):
 		sfx.pitch_scale = val
-		_commit_change(sfx)
+		_commit_change()
 	)
 
 	# Variation Settings Section
@@ -211,7 +253,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 
 	_add_slider_field(vbox, "Pitch Randomness:", sfx.pitch_randomness, 0.0, 0.5, 0.01, func(val):
 		sfx.pitch_randomness = val
-		_commit_change(sfx)
+		_commit_change()
 	)
 
 	# Variation Mode OptionButton
@@ -229,7 +271,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 	mode_option.select(sfx.variation_mode)
 	mode_option.item_selected.connect(func(idx):
 		sfx.variation_mode = mode_option.get_item_id(idx)
-		_commit_change(sfx)
+		_commit_change()
 	)
 	mode_hbox.add_child(mode_option)
 	vbox.add_child(mode_hbox)
@@ -248,7 +290,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 	add_stream_btn.text = "+ Add Empty Stream"
 	add_stream_btn.pressed.connect(func():
 		sfx.streams.append(null)
-		_commit_change(sfx)
+		_commit_change()
 		_populate_sfx_details(sfx)
 	)
 	stream_header.add_child(add_stream_btn)
@@ -271,7 +313,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 			var temp = sfx.streams[i]
 			sfx.streams[i] = sfx.streams[i - 1]
 			sfx.streams[i - 1] = temp
-			_commit_change(sfx)
+			_commit_change()
 			_populate_sfx_details(sfx)
 		)
 		stream_row.add_child(up_btn)
@@ -284,7 +326,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 			var temp = sfx.streams[i]
 			sfx.streams[i] = sfx.streams[i + 1]
 			sfx.streams[i + 1] = temp
-			_commit_change(sfx)
+			_commit_change()
 			_populate_sfx_details(sfx)
 		)
 		stream_row.add_child(down_btn)
@@ -307,7 +349,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 				name_lbl.text = res.resource_path.get_file()
 			else:
 				name_lbl.text = "[No File Assigned]"
-			_commit_change(sfx)
+			_commit_change()
 		)
 
 		stream_row.add_child(name_lbl)
@@ -318,7 +360,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 		remove_btn.text = "✕"
 		remove_btn.pressed.connect(func():
 			sfx.streams.remove_at(i)
-			_commit_change(sfx)
+			_commit_change()
 			_populate_sfx_details(sfx)
 		)
 		stream_row.add_child(remove_btn)
@@ -344,8 +386,12 @@ func _populate_music_details(music: Music) -> void:
 	header_lbl.add_theme_font_size_override("font_size", 18)
 	vbox.add_child(header_lbl)
 
+	var preview_hbox = HBoxContainer.new()
+	vbox.add_child(preview_hbox)
+
 	var preview_btn = Button.new()
 	preview_btn.text = "▶ Preview Track"
+	preview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_btn.pressed.connect(func():
 		if music.stream:
 			preview_player.stream = music.stream
@@ -353,22 +399,30 @@ func _populate_music_details(music: Music) -> void:
 			preview_player.pitch_scale = music.pitch_scale
 			preview_player.play()
 	)
-	vbox.add_child(preview_btn)
+	preview_hbox.add_child(preview_btn)
+
+	var stop_btn = Button.new()
+	stop_btn.text = "⏹ Stop"
+	stop_btn.pressed.connect(func():
+		if preview_player.playing:
+			preview_player.stop()
+	)
+	preview_hbox.add_child(stop_btn)
 
 	_add_input_field(vbox, "Tag Name:", music.tag, func(new_text):
 		music.tag = new_text
-		_commit_change(music)
+		_commit_change()
 		refresh_lists()
 	)
 
 	_add_slider_field(vbox, "Volume (dB):", music.volume_db, -50.0, 20.0, 0.5, func(val):
 		music.volume_db = val
-		_commit_change(music)
+		_commit_change()
 	)
 
 	_add_slider_field(vbox, "Pitch Scale:", music.pitch_scale, 0.5, 2.0, 0.05, func(val):
 		music.pitch_scale = val
-		_commit_change(music)
+		_commit_change()
 	)
 
 	var stream_sep = HSeparator.new()
@@ -384,7 +438,7 @@ func _populate_music_details(music: Music) -> void:
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	picker.resource_changed.connect(func(res):
 		music.stream = res
-		_commit_change(music)
+		_commit_change()
 	)
 	vbox.add_child(picker)
 
@@ -440,31 +494,43 @@ func _add_slider_field(parent: Control, label_text: String, current_value: float
 func _on_add_pressed() -> void:
 	if not audio_library:
 		return
+	
 	if is_editing_sfx:
 		var new_sfx = SFX.new()
 		new_sfx.tag = "RENAME_ME!"
 		audio_library.sound_effects.append(new_sfx)
-		_commit_change.call_deferred(new_sfx)
 	else:
 		var new_music = Music.new()
 		new_music.tag = "RENAME_ME!"
 		audio_library.music_tracks.append(new_music)
-		_commit_change.call_deferred(new_music)
+	
+	# Mark resource as modified, save to disk, and update editor inspector
+	audio_library.emit_changed()
+	audio_library.notify_property_list_changed()
+	_save_resource(audio_library)
 	
 	refresh_lists()
+	EditorInterface.get_inspector().update_tree()
 
 func _on_delete_pressed() -> void:
 	if not audio_library or current_selected_index == -1:
 		return
+		
 	if is_editing_sfx and current_selected_index < audio_library.sound_effects.size():
 		audio_library.sound_effects.remove_at(current_selected_index)
 	elif not is_editing_sfx and current_selected_index < audio_library.music_tracks.size():
 		audio_library.music_tracks.remove_at(current_selected_index)
 	
 	current_selected_index = -1
-	_commit_change()
+	
+	# Mark resource as modified, save to disk, and update editor inspector
+	audio_library.emit_changed()
+	audio_library.notify_property_list_changed()
+	_save_resource(audio_library)
+	
 	refresh_lists()
 	_clear_details()
+	EditorInterface.get_inspector().update_tree()
 
 func _on_search_text_changed(new_text: String) -> void:
 	search_query = new_text.strip_edges().to_lower()
