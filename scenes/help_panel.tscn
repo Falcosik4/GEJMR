@@ -29,9 +29,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -190.0
-offset_top = -180.0
+offset_top = -240.0
 offset_right = 190.0
-offset_bottom = 180.0
+offset_bottom = 240.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -78,10 +78,49 @@ text = "Interact"
 layout_mode = 2
 text = "E"
 
+[node name="Run" type="HBoxContainer" parent="Panel/VBox/Controls/Vbox" unique_id=810468219]
+layout_mode = 2
+alignment = 1
+
+[node name="Name" type="Label" parent="Panel/VBox/Controls/Vbox/Run" unique_id=810468220]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Run"
+
+[node name="Key" type="Label" parent="Panel/VBox/Controls/Vbox/Run" unique_id=810468221]
+layout_mode = 2
+text = "Shift"
+
+[node name="Jump" type="HBoxContainer" parent="Panel/VBox/Controls/Vbox" unique_id=810468222]
+layout_mode = 2
+alignment = 1
+
+[node name="Name" type="Label" parent="Panel/VBox/Controls/Vbox/Jump" unique_id=810468223]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Jump"
+
+[node name="Key" type="Label" parent="Panel/VBox/Controls/Vbox/Jump" unique_id=810468224]
+layout_mode = 2
+text = "Space"
+
+[node name="Zoom" type="HBoxContainer" parent="Panel/VBox/Controls/Vbox" unique_id=810468225]
+layout_mode = 2
+alignment = 1
+
+[node name="Name" type="Label" parent="Panel/VBox/Controls/Vbox/Zoom" unique_id=810468226]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Zoom"
+
+[node name="Key" type="Label" parent="Panel/VBox/Controls/Vbox/Zoom" unique_id=810468227]
+layout_mode = 2
+text = "Right Mouse"
+
 [node name="Hint" type="Label" parent="Panel/VBox" unique_id=1422352126]
 modulate = Color(1, 1, 1, 0.6)
 layout_mode = 2
-text = "Replace this list in scenes/help_panel.tscn."
+text = "Esc pauses. Head bob can be toggled in Settings."
 horizontal_alignment = 1
 
 [node name="BackButton" type="Button" parent="Panel/VBox" unique_id=67423504]

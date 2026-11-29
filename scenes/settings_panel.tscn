@@ -29,9 +29,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -230.0
-offset_top = -272.0
+offset_top = -300.0
 offset_right = 230.0
-offset_bottom = 272.0
+offset_bottom = 300.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -125,6 +125,11 @@ text = "Fullscreen"
 unique_name_in_owner = true
 layout_mode = 2
 text = "VSync"
+
+[node name="HEADBOB" type="CheckButton" parent="Panel/VBox" unique_id=654321001]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Head Bob"
 
 [node name="FpsLabel" type="Label" parent="Panel/VBox" unique_id=898044317]
 layout_mode = 2

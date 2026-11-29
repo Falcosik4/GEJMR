@@ -151,6 +151,78 @@ through `AudioManager`; video values are stored in `user://video_settings.cfg`.
 The pause menu also has a Controls overlay in `scenes/help_panel.tscn` with
 placeholder text to replace.
 
+## Optional first-person controller
+
+The template ships with a reusable FPS controller copied in from the MSI Game
+Jam 2026 project and decoupled from that game's systems.
+
+| File | Purpose |
+| --- | --- |
+| `scenes/first_person_player.tscn` | Ready-to-instance `CharacterBody3D` with capsule, camera rig, interaction raycast and crosshair. |
+| `scripts/first_person_player.gd` | `PlayerController` movement, look, jump, head bob and interaction logic. |
+| `sprites/dot.png`, `sprites/dot_hole.png` | Focused / unfocused crosshair textures. |
+| `scenes/fps_demo.tscn` | Small standalone demo with a floor, light and a test interactable. |
+| `scripts/fps_demo_interactable.gd` | Duck-typed demo target used by the demo scene. |
+
+Instance `scenes/first_person_player.tscn` in any 3D level. It joins the
+`player` group automatically, so room tone areas and other systems find it
+without extra setup. Mouse capture follows `GameManager`: the cursor is hidden
+while playing and released on pause/menu; the controller does not handle Escape
+itself. The demo scene sets `ignore_game_manager_state = true` so it also works
+when launched directly from the editor with F6.
+
+### Required input actions
+
+Add these in **Project Settings → Input Map** (the source jam project used the
+same names):
+
+| Action | Suggested key |
+| --- | --- |
+| `move_left` | A |
+| `move_right` | D |
+| `move_forward` | W |
+| `move_back` | S |
+| `jump` | Space |
+| `run` | Shift |
+| `zoom` | Right Mouse Button (optional) |
+
+`interact` (E / left mouse) is already defined. Do not add `escape` or
+`exit_minigame`; those were game-specific and are no longer used. Missing
+movement actions make the controller stand still rather than error, and a
+missing `zoom` action simply disables FOV zoom.
+
+### Tuning and API
+
+Tune movement in the Inspector: `speed`, `run_multiplier`,
+`ground_acceleration`, `ground_deceleration`, `air_control` and `sprint_ramp`.
+Jump feel has `jump_force`, `coyote_time` and `jump_buffer_time`. Camera polish
+is under `Head Bob` and `Polish`: `headbob_enabled`, `headbob_frequency`,
+`headbob_vertical`, `headbob_lateral`, `headbob_roll`, `headbob_blend_time`,
+`landing_dip`, `sprint_fov_kick` and `fov_smoothing`.
+
+The **Settings → Head Bob** checkbox overrides `headbob_enabled` at runtime and
+is saved in `user://player_settings.cfg`. The controller also emits
+`EventBus.headbob_setting_changed(enabled)`, so a fork can drive the toggle
+from its own UI.
+
+Public methods: `set_camera_fov()`, `zoom_camera()`, `enable_zoom()`,
+`disable_zoom()`, `show_mouse()` and `check_interactions()`. Set
+`receives_input = false` or `can_move = false` to freeze the player without
+freeing it. For a camera takeover, reparent the exported `camera_pivot`; the
+controller keeps yaw/pitch working from either parent.
+
+Interactions are duck-typed: any collider with `interact(player)`,
+`highlight()` and `unhighlight()` is highlighted by the raycast. The controller
+emits `interaction_target_changed(target)` (null when focus is lost),
+`footstep()` and `landed(impact_speed)`. Optional `footstep_tag` / `land_tag`
+exports play tagged SFX through `AudioManager` only when a tag is set.
+
+The VHS shader and minigame hooks from the source project are intentionally not
+included. Add your own post-processing or camera-takeover logic in the fork.
+
+To remove the controller, delete the files listed above and the corresponding
+input actions; nothing else in the template depends on them.
+
 ## Audio library
 
 Sounds are data resources, not hardcoded paths:
@@ -201,4 +273,5 @@ automatically.
 - [ ] Update `Constants` paths and defaults if you rename scenes, resources, or settings files.
 - [ ] Confirm `Audio Manager Editor` is enabled in **Project Settings → Plugins**.
 - [ ] Wire your UI callbacks to `GameManager.start_game()`, `pause_game()`, `resume_game()`, `back_to_menu()`, `restart_game()`, and `quit_game()`.
+- [ ] If using the FPS controller, add its input actions and check `scenes/fps_demo.tscn`; otherwise delete the controller files listed above.
 - [ ] Test: menu → Play, `Esc` pause/resume, Settings sliders, `F10`, Back to Menu and volume persistence after restarting the project.
