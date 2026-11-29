@@ -80,6 +80,7 @@ func _add_default_providers() -> void:
 	add_provider("State", _get_state_text)
 	add_provider("Scene", _get_scene_text)
 	add_provider("BGM", _get_bgm_text)
+	add_provider("RoomTone", _get_room_tone_text)
 	add_provider("SFX", func(): return str(AudioManager.active_sfx_players.size()))
 
 func _get_state_text() -> String:
@@ -100,6 +101,12 @@ func _get_bgm_text() -> String:
 	var phase := AudioManager.get_bgm_phase()
 	var names := AudioManager.BgmPhase.keys()
 	return "%s (%s)" % [tag, str(names[phase]) if phase >= 0 and phase < names.size() else str(phase)]
+
+func _get_room_tone_text() -> String:
+	var tag := AudioManager.get_current_room_tone_tag()
+	if tag.is_empty():
+		return "None"
+	return "%s (depth %d)" % [tag, AudioManager.get_room_tone_stack_size()]
 
 func _refresh() -> void:
 	var lines := PackedStringArray()

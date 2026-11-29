@@ -15,9 +15,9 @@ implementation details.
 | --- | --- | --- |
 | `EventBus` | `scripts/managers/event_bus.gd` | Typed global gameplay signals. No state and no logic. |
 | `Constants` | `scripts/managers/constants.gd` | Shared scene/resource paths, config paths, settings defaults, and group names. |
-| `AudioManager` | `scenes/audio_manager.tscn` → `scripts/audio_manager.gd` | Tagged SFX playback, positional SFX, crossfading BGM, bus volumes, and settings persistence. Contains no UI. |
-| `GameManager` | `scripts/game_manager.gd` | Menu/play/pause state, global shortcuts, scene transitions, and the shared pause menu. |
-| `Debug` | `scenes/debug_overlay.tscn` → `scripts/debug.gd` | Debug-build-only overlay with extensible stat lines. Toggle with the `debug_toggle` input action. |
+| `AudioManager` | `scenes/audio_manager.tscn` → `scripts/managers/audio_manager.gd` | Tagged SFX playback, positional SFX, crossfading BGM and room tones with a zone stack, bus volumes, and settings persistence. Contains no UI. |
+| `GameManager` | `scripts/managers/game_manager.gd` | Menu/play/pause state, global shortcuts, scene transitions, and the shared pause menu. |
+| `Debug` | `scenes/debug_overlay.tscn` → `scripts/managers/debug.gd` | Debug-build-only overlay with extensible stat lines. Toggle with the `debug_toggle` input action. |
 
 All five are registered in `project.godot` under `[autoload]` and are available
 from any script without `preload()` or `instance()`. `EventBus` and `Constants`
@@ -42,7 +42,7 @@ come first so the other managers can use them during `_ready()`.
 | Member | Use |
 | --- | --- |
 | `audio_library` | Library used for tag lookups. Falls back to `Constants.AUDIO_LIBRARY_PATH` (`res://resources/audio_library.tres`). |
-| `master_bus` / `sfx_bus` / `bgm_bus` | Bus names used for master volume, SFX and BGM. Defaults to `Master`, `SFX` and `Music`. |
+| `master_bus` / `sfx_bus` / `bgm_bus` / `room_tone_bus` | Bus names used for master volume, SFX, BGM and room tones. Defaults to `Master`, `SFX`, `Music` and `RoomTone`. |
 | `play_sfx(tag)` | Plays a non-positional SFX and returns its player. |
 | `play_sfx_at_2d(tag, Node2D or Vector2)` | Plays a 2D positional SFX. |
 | `play_sfx_at_3d(tag, Node3D or Vector3)` | Plays a 3D positional SFX. |
@@ -51,9 +51,16 @@ come first so the other managers can use them during `_ready()`.
 | `stop_bgm(fade_duration, hard_stop)` | Fades out, optionally playing the track's outro; `hard_stop` clears immediately. |
 | `pause_bgm()` / `resume_bgm()` | Pauses or resumes music without stopping it. |
 | `get_current_bgm_tag()` / `get_bgm_phase()` / `is_bgm_playing()` / `is_bgm_paused()` | Inspect BGM state. `BgmPhase` is `NONE`, `INTRO`, `LOOP`, or `END`. |
+| `play_room_tone(tag, fade_duration)` | Starts or crossfades a tagged room tone on the `RoomTone` bus using an equal-power curve, so both beds stay audible during the transition. An empty tag stops it. |
+| `stop_room_tone(fade_duration, hard_stop)` | Fades out the current room tone; `hard_stop` clears immediately. |
+| `pause_room_tone()` / `resume_room_tone()` | Pauses or resumes room tone playback. |
+| `push_room_tone(tag, fade_duration, source)` | Adds a zone request to the room tone stack and crossfades to its tag. Duplicates from the same `source` are ignored. |
+| `pop_room_tone(source)` / `pop_room_tone_tag(tag)` | Removes zone requests and crossfades back to the previous tone, or fades to silence when the stack empties. |
+| `clear_room_tone_stack(fade_duration)` / `get_room_tone_stack()` / `get_room_tone_stack_size()` | Reset or inspect active zone requests. |
+| `get_current_room_tone_tag()` / `is_room_tone_playing()` / `is_room_tone_paused()` | Inspect room tone state. |
 | `set_bus_volume_linear(bus, value)` / `get_bus_volume_linear(bus)` | Convert between 0.0–1.0 slider values and bus dB. |
 | `save_audio_settings()` / `load_audio_settings()` | Write/read `Constants.AUDIO_SETTINGS_PATH` (`user://audio_settings.cfg`). Loading also happens automatically on ready. |
-| `sfx_played`, `sfx_stopped`, `bgm_started`, `bgm_stopped`, `bgm_paused`, `bgm_resumed`, `bgm_phase_changed`, `bus_volume_changed` | Signals for UI or gameplay reactions. |
+| `sfx_played`, `sfx_stopped`, `bgm_started`, `bgm_stopped`, `bgm_paused`, `bgm_resumed`, `bgm_phase_changed`, `room_tone_started`, `room_tone_stopped`, `room_tone_paused`, `room_tone_resumed`, `bus_volume_changed` | Signals for UI or gameplay reactions. |
 
 Quick examples:
 
@@ -66,6 +73,10 @@ AudioManager.play_sfx_at_3d("footstep", get_node("FootAnchor"))
 # Crossfade music and react to phase changes.
 AudioManager.bgm_phase_changed.connect(_on_bgm_phase_changed)
 AudioManager.play_bgm("level_theme", 1.5)
+
+# Crossfade room tones directly, or let a level area manage the stack.
+AudioManager.play_room_tone("wind", 2.0)
+AudioManager.push_room_tone("cave", 1.0, self)  # call pop_room_tone(self) on exit
 
 # Drive the game shell from your own buttons.
 GameManager.start_game("res://scenes/level_01.tscn")
@@ -90,9 +101,9 @@ Debug.add_provider("Score", func(): return score)
 Debug.remove_provider("Score")
 ```
 
-Built-in lines cover FPS, game state, current scene, BGM, and active SFX count.
-To add another built-in line, add one `add_provider()` call in
-`scripts/debug.gd`.
+Built-in lines cover FPS, game state, current scene, BGM, RoomTone (with stack
+depth), and active SFX count. To add another built-in line, add one
+`add_provider()` call in `scripts/managers/debug.gd`.
 
 ## Event bus
 
@@ -135,7 +146,7 @@ game stay as `@export` properties on their manager (for example, the
 ## Settings panel
 
 `scenes/settings_panel.tscn` is shared by the main menu and the pause menu. It
-covers volume, fullscreen, VSync, FPS cap, and a reset button. Audio values go
+covers master, SFX, Music and Room Tone volume, fullscreen, VSync, FPS cap, and a reset button. Audio values go
 through `AudioManager`; video values are stored in `user://video_settings.cfg`.
 The pause menu also has a Controls overlay in `scenes/help_panel.tscn` with
 placeholder text to replace.
@@ -144,22 +155,36 @@ placeholder text to replace.
 
 Sounds are data resources, not hardcoded paths:
 
-- `scripts/sfx.gd` defines `SFX`: one or more streams, a unique `tag`, variation
+- `scripts/audio/sfx.gd` defines `SFX`: one or more streams, a unique `tag`, variation
   mode, pitch/volume, optional random start offset, and 2D/3D spatial settings.
-- `scripts/music.gd` defines `Music`: a `tag`, a normal or looped playback type,
+- `scripts/audio/music.gd` defines `Music`: a `tag`, a normal or looped playback type,
   and optional intro/loop/outro streams with pitch and volume.
-- `scripts/audio_library.gd` defines `AudioLibrary`, stored at
+- `scripts/audio/room_tone.gd` defines `RoomTone`: a `tag`, one looping stream,
+  pitch and volume for an ambient bed. No intro/loop/outro phases.
+- `scripts/audio/audio_library.gd` defines `AudioLibrary`, stored at
   `resources/audio_library.tres`. `AudioManager` looks up tags here.
 
 Use the **Audio Library** editor dock to drag in audio files to automatically create
-a new SFX/Music entry, add/duplicate/delete entries manually, set tags and keywords,
-search and preview through a selected bus with a level meter. 
-Changes are saved back to the resource.
+a new SFX/Music/Room Tone entry, add/duplicate/delete entries manually, set tags and
+keywords, search and preview through a selected bus with a level meter.
+Changes are saved back to the resource. Non-looping room tone streams are flagged
+in the list because they will be restarted seamlessly by the manager.
 
-Bus names come from `default_bus_layout.tres`: `Master`, `SFX` and `Music` by
-default. If you rename them, update `AudioManager.master_bus`,
-`AudioManager.sfx_bus` and `AudioManager.bgm_bus` on the autoload as well. The
-settings panel reads those exported names automatically.
+### Room tone trigger areas
+
+Instance `scenes/room_tone_area.tscn` in a level, set its `room_tone_tag` and
+`fade_duration`, and resize its `CollisionShape3D`. The area pushes its tag onto
+`AudioManager`'s zone stack while a node in the `player` group (a `PhysicsBody3D`) overlaps it; 
+on exit the previous tone is crossfaded back in. 
+Overlapping areas restore correctly because the stack is ordered by entry time. 
+Change `player_group` if your player uses a different group, 
+or set `restore_on_exit = false` for a one-shot zone.
+
+Bus names come from `default_bus_layout.tres`: `Master`, `SFX`, `Music` and
+`RoomTone` by default. If you rename them, update `AudioManager.master_bus`,
+`AudioManager.sfx_bus`, `AudioManager.bgm_bus` and `AudioManager.room_tone_bus`
+on the autoload as well. The settings panel reads those exported names
+automatically.
 
 ## After forking checklist
 
@@ -168,8 +193,9 @@ settings panel reads those exported names automatically.
 - [ ] Build the game in `scenes/main.tscn`; change its root from `Node` to `Node2D` or `Node3D` if needed.
 - [ ] Remove or repurpose the `Back to Menu` demo button in `scenes/main.tscn`.
 - [ ] Replace the sample files in `sounds/` and rebuild `resources/audio_library.tres` with your own unique tags.
-- [ ] Update or remove demo tags (`wow`, `fart`, `stone`, `amen`, `bm`) and the `F10` audio test scene if you do not need them.
-- [ ] Verify `Master`, `SFX` and `Music` buses exist and match `AudioManager.master_bus` / `sfx_bus` / `bgm_bus`.
+- [ ] Update or remove demo tags (`wow`, `fart`, `stone`, `amen`, `bm`, `demo_stone`, `demo_drums`) and the `F10` audio test scene if you do not need them.
+- [ ] Verify `Master`, `SFX`, `Music` and `RoomTone` buses exist and match `AudioManager.master_bus` / `sfx_bus` / `bgm_bus` / `room_tone_bus`.
+- [ ] Import your room tone files with looping enabled and put your player node in the `player` group (or set `player_group` on each trigger area).
 - [ ] Confirm `EventBus`, `Constants`, `AudioManager`, `GameManager` and `Debug` are enabled in **Project Settings → Autoload**, with `EventBus` and `Constants` first.
 - [ ] Replace or remove the starter signals in `scripts/managers/event_bus.gd` and point your UI/gameplay at the events you need.
 - [ ] Update `Constants` paths and defaults if you rename scenes, resources, or settings files.

@@ -3,12 +3,16 @@ extends Control
 class_name AudioLibraryEditorUI
 
 const KEYWORDS_TOOLTIP: String = "Optional search keywords, separated by commas. Example: hit, impact, kick. Spaces are trimmed and empty entries are ignored. Search is case-insensitive/fuzzy and also checks the tag and stream filename."
+
+enum LibraryTab { SFX, MUSIC, ROOM_TONE }
+
 var audio_library: AudioLibrary
 
 # UI Components
 var tab_container: TabContainer
 var sfx_list: AudioFileDropList
 var music_list: AudioFileDropList
+var room_tone_list: AudioFileDropList
 var search_bar: LineEdit
 var details_panel: VBoxContainer
 var preview_player: AudioStreamPlayer
@@ -19,7 +23,7 @@ var keyword_field: LineEdit
 
 # Active selection tracking
 var current_selected_index: int = -1
-var is_editing_sfx: bool = true
+var active_tab: int = LibraryTab.SFX
 var search_query: String = ""
 
 # Preview tracking
@@ -69,17 +73,25 @@ func _build_ui() -> void:
 	sfx_list.name = "SFX"
 	sfx_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sfx_list.item_selected.connect(_on_sfx_selected)
-	sfx_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, true))
-	sfx_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, true))
+	sfx_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, LibraryTab.SFX))
+	sfx_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, LibraryTab.SFX))
 	tab_container.add_child(sfx_list)
 
 	music_list = AudioFileDropList.new()
 	music_list.name = "Music"
 	music_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	music_list.item_selected.connect(_on_music_selected)
-	music_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, false))
-	music_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, false))
+	music_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, LibraryTab.MUSIC))
+	music_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, LibraryTab.MUSIC))
 	tab_container.add_child(music_list)
+
+	room_tone_list = AudioFileDropList.new()
+	room_tone_list.name = "Room Tone"
+	room_tone_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	room_tone_list.item_selected.connect(_on_room_tone_selected)
+	room_tone_list.gui_input.connect(func(event: InputEvent): _on_list_gui_input(event, LibraryTab.ROOM_TONE))
+	room_tone_list.files_dropped.connect(func(files: PackedStringArray): _on_files_dropped(files, LibraryTab.ROOM_TONE))
+	tab_container.add_child(room_tone_list)
 
 	var btn_hbox = HBoxContainer.new()
 	left_vbox.add_child(btn_hbox)
@@ -152,6 +164,27 @@ func _commit_change() -> void:
 		audio_library.notify_property_list_changed()
 		_save_resource(audio_library)
 
+# --- Tab Helpers ---
+func _list_for_tab(tab: int) -> AudioFileDropList:
+	if tab == LibraryTab.SFX:
+		return sfx_list
+	if tab == LibraryTab.MUSIC:
+		return music_list
+	if tab == LibraryTab.ROOM_TONE:
+		return room_tone_list
+	return null
+
+func _entries_for_tab(tab: int) -> Array:
+	if not audio_library:
+		return []
+	if tab == LibraryTab.SFX:
+		return audio_library.sound_effects
+	if tab == LibraryTab.MUSIC:
+		return audio_library.music_tracks
+	if tab == LibraryTab.ROOM_TONE:
+		return audio_library.room_tones
+	return []
+
 func _apply_selected_preview_bus() -> void:
 	if not bus_option or bus_option.selected < 0:
 		return
@@ -174,55 +207,38 @@ func _on_search_text_changed(new_text: String) -> void:
 	_clear_details()
 
 func refresh_lists() -> void:
-	if not audio_library or not sfx_list or not music_list:
+	if not audio_library or not sfx_list or not music_list or not room_tone_list:
 		return
 
-	var sfx_counts := _tag_counts(audio_library.sound_effects)
-	var music_counts := _tag_counts(audio_library.music_tracks)
+	for tab in [LibraryTab.SFX, LibraryTab.MUSIC, LibraryTab.ROOM_TONE]:
+		var list := _list_for_tab(tab)
+		var entries := _entries_for_tab(tab)
+		var counts := _tag_counts(entries)
+		list.clear()
 
-	sfx_list.clear()
-	var sfx_entries: Array[Dictionary] = []
-	for i in range(audio_library.sound_effects.size()):
-		var sfx: SFX = audio_library.sound_effects[i]
-		var score := _search_score(sfx, true)
-		if score >= 0:
-			sfx_entries.append({"index": i, "score": score})
-	if not search_query.is_empty():
-		sfx_entries.sort_custom(func(a, b):
-			var score_a := int(a.get("score", 0))
-			var score_b := int(b.get("score", 0))
-			if score_a != score_b:
-				return score_a > score_b
-			return int(a.get("index", 0)) < int(b.get("index", 0))
-		)
-	for entry in sfx_entries:
-		var index := int(entry.get("index", -1))
-		_add_list_entry(sfx_list, index, audio_library.sound_effects[index], sfx_counts, true)
-
-	music_list.clear()
-	var music_entries: Array[Dictionary] = []
-	for i in range(audio_library.music_tracks.size()):
-		var music: Music = audio_library.music_tracks[i]
-		var score := _search_score(music, false)
-		if score >= 0:
-			music_entries.append({"index": i, "score": score})
-	if not search_query.is_empty():
-		music_entries.sort_custom(func(a, b):
-			var score_a := int(a.get("score", 0))
-			var score_b := int(b.get("score", 0))
-			if score_a != score_b:
-				return score_a > score_b
-			return int(a.get("index", 0)) < int(b.get("index", 0))
-		)
-	for entry in music_entries:
-		var index := int(entry.get("index", -1))
-		_add_list_entry(music_list, index, audio_library.music_tracks[index], music_counts, false)
+		var filtered: Array[Dictionary] = []
+		for i in range(entries.size()):
+			var def: Resource = entries[i]
+			var score := _search_score(def, tab)
+			if score >= 0:
+				filtered.append({"index": i, "score": score})
+		if not search_query.is_empty():
+			filtered.sort_custom(func(a, b):
+				var score_a := int(a.get("score", 0))
+				var score_b := int(b.get("score", 0))
+				if score_a != score_b:
+					return score_a > score_b
+				return int(a.get("index", 0)) < int(b.get("index", 0))
+			)
+		for entry in filtered:
+			var index := int(entry.get("index", -1))
+			_add_list_entry(list, index, entries[index], counts, tab)
 
 func _refresh_current_list_item() -> void:
 	if not audio_library or current_selected_index < 0:
 		return
 	refresh_lists()
-	var list := sfx_list if is_editing_sfx else music_list
+	var list := _list_for_tab(active_tab)
 	if not list:
 		return
 	for i in range(list.item_count):
@@ -231,23 +247,30 @@ func _refresh_current_list_item() -> void:
 			list.ensure_current_is_visible()
 			break
 
-func _add_list_entry(list: ItemList, library_index: int, def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> void:
-	var warning := _entry_warning(def, tag_counts, sfx_tab)
+func _add_list_entry(list: ItemList, library_index: int, def: Resource, tag_counts: Dictionary, tab: int) -> void:
+	var warning := _entry_warning(def, tag_counts, tab)
 	var prefix := "! " if not warning.is_empty() else ""
-	var text := prefix + _entry_name(def, sfx_tab)
+	var text := prefix + _entry_name(def, tab)
 	var item_index := list.add_item(text)
 	list.set_item_metadata(item_index, library_index)
-	list.set_item_tooltip(item_index, _entry_tooltip(def, warning, sfx_tab))
+	list.set_item_tooltip(item_index, _entry_tooltip(def, warning, tab))
 	if not warning.is_empty():
 		list.set_item_custom_fg_color(item_index, Color(1.0, 0.68, 0.2))
 		list.set_item_custom_bg_color(item_index, Color(0.22, 0.12, 0.04, 0.65))
 
-func _entry_name(def: Resource, sfx_tab: bool) -> String:
+func _tab_label(tab: int) -> String:
+	if tab == LibraryTab.SFX:
+		return "SFX"
+	if tab == LibraryTab.MUSIC:
+		return "Music"
+	return "Room Tone"
+
+func _entry_name(def: Resource, tab: int) -> String:
 	if not def:
-		return "[Null " + ("SFX" if sfx_tab else "Music") + " Reference]"
+		return "[Null " + _tab_label(tab) + " Reference]"
 	var tag: String = _object_string(def, "tag")
 	if tag.is_empty():
-		return "[Unnamed SFX]" if sfx_tab else "[Unnamed Track]"
+		return "[Unnamed " + _tab_label(tab) + "]"
 	return tag
 
 func _tag_counts(entries: Array) -> Dictionary:
@@ -260,7 +283,7 @@ func _tag_counts(entries: Array) -> Dictionary:
 			counts[tag] = int(counts.get(tag, 0)) + 1
 	return counts
 
-func _entry_warning(def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> String:
+func _entry_warning(def: Resource, tag_counts: Dictionary, tab: int) -> String:
 	if not def:
 		return "Null reference in the library."
 
@@ -270,7 +293,7 @@ func _entry_warning(def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> Str
 	if int(tag_counts.get(tag, 0)) > 1:
 		return "Duplicate tag: " + tag
 
-	if sfx_tab:
+	if tab == LibraryTab.SFX:
 		var sfx := def as SFX
 		if not sfx:
 			return "Entry is not an SFX resource."
@@ -284,25 +307,33 @@ func _entry_warning(def: Resource, tag_counts: Dictionary, sfx_tab: bool) -> Str
 			return "No valid audio streams assigned."
 		if missing_count > 0:
 			return str(missing_count) + " variation stream(s) are empty."
-
-	if sfx_tab:
 		return ""
 
-	var music := def as Music
-	if not music:
-		return "Entry is not a Music resource."
-	if not music.stream:
+	if tab == LibraryTab.MUSIC:
+		var music := def as Music
+		if not music:
+			return "Entry is not a Music resource."
+		if not music.stream:
+			return "No audio stream assigned."
+		return ""
+
+	var tone := def as RoomTone
+	if not tone:
+		return "Entry is not a RoomTone resource."
+	if not tone.stream:
 		return "No audio stream assigned."
+	if not SFX.stream_loops(tone.stream):
+		return "Stream is not imported as looping."
 	return ""
 
-func _entry_tooltip(def: Resource, warning: String, sfx_tab: bool) -> String:
+func _entry_tooltip(def: Resource, warning: String, tab: int) -> String:
 	if not def:
 		return warning
 	var lines: Array[String] = []
 	if not warning.is_empty():
 		lines.append("Warning: " + warning)
 
-	if sfx_tab:
+	if tab == LibraryTab.SFX:
 		var sfx := def as SFX
 		if sfx:
 			if not sfx.keywords.is_empty():
@@ -310,17 +341,23 @@ func _entry_tooltip(def: Resource, warning: String, sfx_tab: bool) -> String:
 			lines.append("Variations: " + str(sfx.streams.size()))
 			if sfx.is_looping():
 				lines.append("Looping SFX")
-	else:
+	elif tab == LibraryTab.MUSIC:
 		var music := def as Music
 		if music:
 			if not music.keywords.is_empty():
 				lines.append("Keywords: " + ", ".join(music.keywords))
 			lines.append("Type: " + ("Intro / Loop / End" if music.playback_type == Music.PlaybackType.LOOPED else "Normal"))
+	else:
+		var tone := def as RoomTone
+		if tone:
+			if not tone.keywords.is_empty():
+				lines.append("Keywords: " + ", ".join(tone.keywords))
+			lines.append("Ambient bed")
 	if lines.is_empty():
-		return _entry_name(def, sfx_tab)
+		return _entry_name(def, tab)
 	return "\n".join(lines)
 
-func _search_score(def: Resource, sfx_tab: bool) -> int:
+func _search_score(def: Resource, tab: int) -> int:
 	if search_query.is_empty():
 		return 0
 
@@ -343,6 +380,12 @@ func _search_score(def: Resource, sfx_tab: bool) -> int:
 			for stream in [music.stream, music.loop_stream, music.end_stream]:
 				if stream:
 					candidates.append(stream.resource_path.get_file())
+		elif def is RoomTone:
+			var tone := def as RoomTone
+			for keyword in tone.keywords:
+				candidates.append(str(keyword))
+			if tone.stream:
+				candidates.append(tone.stream.resource_path.get_file())
 
 	var best := -1
 	for candidate in candidates:
@@ -353,39 +396,55 @@ func _search_score(def: Resource, sfx_tab: bool) -> int:
 
 # --- Selection and Shortcuts ---
 func _on_tab_changed(tab_idx: int) -> void:
-	is_editing_sfx = (tab_idx == 0)
+	if tab_idx == LibraryTab.SFX:
+		active_tab = LibraryTab.SFX
+	elif tab_idx == LibraryTab.MUSIC:
+		active_tab = LibraryTab.MUSIC
+	else:
+		active_tab = LibraryTab.ROOM_TONE
 	current_selected_index = -1
 	_invalidate_preview()
 	_clear_details()
 
 func _on_sfx_selected(index: int) -> void:
-	current_selected_index = int(sfx_list.get_item_metadata(index))
-	is_editing_sfx = true
-	_invalidate_preview()
-	if _is_valid_library_index(current_selected_index, true):
-		_populate_sfx_details(audio_library.sound_effects[current_selected_index])
+	_on_entry_selected(index, LibraryTab.SFX)
 
 func _on_music_selected(index: int) -> void:
-	current_selected_index = int(music_list.get_item_metadata(index))
-	is_editing_sfx = false
-	_invalidate_preview()
-	if _is_valid_library_index(current_selected_index, false):
-		_populate_music_details(audio_library.music_tracks[current_selected_index])
+	_on_entry_selected(index, LibraryTab.MUSIC)
 
-func _is_valid_library_index(index: int, sfx_tab: bool) -> bool:
+func _on_room_tone_selected(index: int) -> void:
+	_on_entry_selected(index, LibraryTab.ROOM_TONE)
+
+func _on_entry_selected(index: int, tab: int) -> void:
+	current_selected_index = int(_list_for_tab(tab).get_item_metadata(index))
+	active_tab = tab
+	_invalidate_preview()
+	if _is_valid_library_index(current_selected_index, tab):
+		_populate_details(tab, current_selected_index)
+
+func _populate_details(tab: int, index: int) -> void:
+	var def: Resource = _entries_for_tab(tab)[index]
+	if tab == LibraryTab.SFX:
+		_populate_sfx_details(def as SFX)
+	elif tab == LibraryTab.MUSIC:
+		_populate_music_details(def as Music)
+	else:
+		_populate_room_tone_details(def as RoomTone)
+
+func _is_valid_library_index(index: int, tab: int) -> bool:
 	if not audio_library or index < 0:
 		return false
-	return index < (audio_library.sound_effects.size() if sfx_tab else audio_library.music_tracks.size())
+	return index < _entries_for_tab(tab).size()
 
-func _on_list_gui_input(event: InputEvent, sfx_tab: bool) -> void:
+func _on_list_gui_input(event: InputEvent, tab: int) -> void:
 	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
 	if not key_event.pressed or key_event.echo:
 		return
 
-	is_editing_sfx = sfx_tab
-	var list := sfx_list if sfx_tab else music_list
+	active_tab = tab
+	var list := _list_for_tab(tab)
 	var selected := list.get_selected_items()
 	if not selected.is_empty():
 		current_selected_index = int(list.get_item_metadata(selected[0]))
@@ -423,92 +482,73 @@ func _on_add_pressed() -> void:
 	if not audio_library:
 		return
 
-	var new_index := -1
-	if is_editing_sfx:
+	if active_tab == LibraryTab.SFX:
 		var new_sfx := SFX.new()
 		new_sfx.tag = "RENAME_ME!"
 		audio_library.sound_effects.append(new_sfx)
-		new_index = audio_library.sound_effects.size() - 1
-	else:
+	elif active_tab == LibraryTab.MUSIC:
 		var new_music := Music.new()
 		new_music.tag = "RENAME_ME!"
 		audio_library.music_tracks.append(new_music)
-		new_index = audio_library.music_tracks.size() - 1
+	else:
+		var new_tone := RoomTone.new()
+		new_tone.tag = "RENAME_ME!"
+		audio_library.room_tones.append(new_tone)
 
+	var new_index := _entries_for_tab(active_tab).size() - 1
 	_commit_change()
-	_focus_entry(new_index, is_editing_sfx)
+	_focus_entry(new_index, active_tab)
 
 func _delete_selected() -> void:
 	if not audio_library or current_selected_index < 0:
 		return
 
-	if is_editing_sfx:
-		if current_selected_index >= audio_library.sound_effects.size():
-			return
-		audio_library.sound_effects.remove_at(current_selected_index)
-	else:
-		if current_selected_index >= audio_library.music_tracks.size():
-			return
-		audio_library.music_tracks.remove_at(current_selected_index)
+	var entries := _entries_for_tab(active_tab)
+	if current_selected_index >= entries.size():
+		return
+	entries.remove_at(current_selected_index)
 
-	var remaining := audio_library.sound_effects.size() if is_editing_sfx else audio_library.music_tracks.size()
-	var focus_index := mini(current_selected_index, remaining - 1)
+	var focus_index := mini(current_selected_index, entries.size() - 1)
 	current_selected_index = -1
 	_commit_change()
 	_invalidate_preview()
 	_clear_details()
 	refresh_lists()
 	if focus_index >= 0:
-		_focus_entry(focus_index, is_editing_sfx)
+		_focus_entry(focus_index, active_tab)
 
 func _duplicate_selected() -> void:
-	if not audio_library or not _is_valid_library_index(current_selected_index, is_editing_sfx):
+	if not audio_library or not _is_valid_library_index(current_selected_index, active_tab):
 		return
 
-	var new_index := -1
-	if is_editing_sfx:
-		var source := audio_library.sound_effects[current_selected_index]
-		if not source:
-			return
-		var copy := source.duplicate(true) as SFX
-		copy.tag = source.tag + " Copy"
-		audio_library.sound_effects.insert(current_selected_index + 1, copy)
-		new_index = current_selected_index + 1
-	else:
-		var source_music := audio_library.music_tracks[current_selected_index]
-		if not source_music:
-			return
-		var music_copy := source_music.duplicate(true) as Music
-		music_copy.tag = source_music.tag + " Copy"
-		audio_library.music_tracks.insert(current_selected_index + 1, music_copy)
-		new_index = current_selected_index + 1
+	var entries := _entries_for_tab(active_tab)
+	var source: Resource = entries[current_selected_index]
+	if not source:
+		return
+	var copy := source.duplicate(true) as Resource
+	copy.set("tag", str(source.get("tag")) + " Copy")
+	entries.insert(current_selected_index + 1, copy)
 
 	_commit_change()
-	_focus_entry(new_index, is_editing_sfx)
+	_focus_entry(current_selected_index + 1, active_tab)
 
 func _move_selected(direction: int) -> void:
-	if not audio_library or not _is_valid_library_index(current_selected_index, is_editing_sfx):
+	if not audio_library or not _is_valid_library_index(current_selected_index, active_tab):
 		return
 
 	var target := current_selected_index + direction
-	if is_editing_sfx:
-		if target < 0 or target >= audio_library.sound_effects.size():
-			return
-		var temp := audio_library.sound_effects[current_selected_index]
-		audio_library.sound_effects[current_selected_index] = audio_library.sound_effects[target]
-		audio_library.sound_effects[target] = temp
-	else:
-		if target < 0 or target >= audio_library.music_tracks.size():
-			return
-		var temp_music := audio_library.music_tracks[current_selected_index]
-		audio_library.music_tracks[current_selected_index] = audio_library.music_tracks[target]
-		audio_library.music_tracks[target] = temp_music
+	var entries := _entries_for_tab(active_tab)
+	if target < 0 or target >= entries.size():
+		return
+	var temp = entries[current_selected_index]
+	entries[current_selected_index] = entries[target]
+	entries[target] = temp
 
 	_commit_change()
-	_focus_entry(target, is_editing_sfx)
+	_focus_entry(target, active_tab)
 
-func _focus_entry(index: int, sfx_tab: bool) -> void:
-	if not audio_library or not _is_valid_library_index(index, sfx_tab):
+func _focus_entry(index: int, tab: int) -> void:
+	if not audio_library or not _is_valid_library_index(index, tab):
 		return
 
 	if not search_query.is_empty():
@@ -516,26 +556,23 @@ func _focus_entry(index: int, sfx_tab: bool) -> void:
 		if is_instance_valid(search_bar):
 			search_bar.text = ""
 
-	is_editing_sfx = sfx_tab
+	active_tab = tab
 	if is_instance_valid(tab_container):
-		tab_container.current_tab = 0 if sfx_tab else 1
+		tab_container.current_tab = int(tab)
 	refresh_lists()
 
-	var list := sfx_list if sfx_tab else music_list
+	var list := _list_for_tab(tab)
 	for i in range(list.item_count):
 		if int(list.get_item_metadata(i)) == index:
 			list.select(i)
 			list.ensure_current_is_visible()
 			current_selected_index = index
 			_invalidate_preview()
-			if sfx_tab:
-				_populate_sfx_details(audio_library.sound_effects[index])
-			else:
-				_populate_music_details(audio_library.music_tracks[index])
+			_populate_details(tab, index)
 			return
 
 # --- Drag and Drop Import ---
-func _on_files_dropped(files: PackedStringArray, sfx_tab: bool) -> void:
+func _on_files_dropped(files: PackedStringArray, tab: int) -> void:
 	if not audio_library or files.is_empty():
 		return
 
@@ -550,26 +587,33 @@ func _on_files_dropped(files: PackedStringArray, sfx_tab: bool) -> void:
 			continue
 
 		var base_name := path.get_file().get_basename()
-		if sfx_tab:
+		if tab == LibraryTab.SFX:
 			var sfx := SFX.new()
 			sfx.tag = base_name
 			sfx.streams.append(stream)
 			audio_library.sound_effects.append(sfx)
 			if first_index == -1:
 				first_index = audio_library.sound_effects.size() - 1
-		else:
+		elif tab == LibraryTab.MUSIC:
 			var music := Music.new()
 			music.tag = base_name
 			music.stream = stream
 			audio_library.music_tracks.append(music)
 			if first_index == -1:
 				first_index = audio_library.music_tracks.size() - 1
+		else:
+			var tone := RoomTone.new()
+			tone.tag = base_name
+			tone.stream = stream
+			audio_library.room_tones.append(tone)
+			if first_index == -1:
+				first_index = audio_library.room_tones.size() - 1
 
 	if first_index == -1:
 		return
 
 	_commit_change()
-	_focus_entry(first_index, sfx_tab)
+	_focus_entry(first_index, tab)
 
 # --- Details ---
 func _clear_details() -> void:
@@ -605,7 +649,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 
 	var vbox := _make_details_scroll()
 	_add_header(vbox, "Editing SFX: " + (sfx.tag if not sfx.tag.is_empty() else "[Unnamed]"))
-	_add_preview_controls(vbox, sfx, null)
+	_add_preview_controls(vbox, sfx, null, null)
 
 	tag_field = _add_input_field(vbox, "Tag Name:", sfx.tag, func(new_text: String):
 		sfx.tag = new_text
@@ -761,7 +805,7 @@ func _populate_sfx_details(sfx: SFX) -> void:
 			sfx.streams[stream_index] = res
 			name_lbl.text = _stream_file_name(res)
 			_commit_change()
-			_set_preview_streams(sfx, null)
+			_set_preview_streams(sfx, null, null)
 			_refresh_current_list_item()
 		)
 		stream_row.add_child(picker)
@@ -785,7 +829,7 @@ func _populate_music_details(music: Music) -> void:
 
 	var vbox := _make_details_scroll()
 	_add_header(vbox, "Editing Music Track: " + (music.tag if not music.tag.is_empty() else "[Unnamed]"))
-	_add_preview_controls(vbox, null, music)
+	_add_preview_controls(vbox, null, music, null)
 
 	tag_field = _add_input_field(vbox, "Tag Name:", music.tag, func(new_text: String):
 		music.tag = new_text
@@ -812,7 +856,7 @@ func _populate_music_details(music: Music) -> void:
 	type_option.item_selected.connect(func(idx: int):
 		music.playback_type = type_option.get_item_id(idx)
 		_commit_change()
-		_set_preview_streams(null, music)
+		_set_preview_streams(null, music, null)
 		_populate_music_details(music)
 	)
 	type_hbox.add_child(type_option)
@@ -834,7 +878,7 @@ func _populate_music_details(music: Music) -> void:
 	_add_resource_picker(vbox, "Main Stream:", music.stream, func(res):
 		music.stream = res
 		_commit_change()
-		_set_preview_streams(null, music)
+		_set_preview_streams(null, music, null)
 		_refresh_current_list_item()
 	)
 
@@ -842,19 +886,60 @@ func _populate_music_details(music: Music) -> void:
 		_add_resource_picker(vbox, "Loop Stream:", music.loop_stream, func(res):
 			music.loop_stream = res
 			_commit_change()
-			_set_preview_streams(null, music)
+			_set_preview_streams(null, music, null)
 			_refresh_current_list_item()
 		)
 		_add_resource_picker(vbox, "End Stream:", music.end_stream, func(res):
 			music.end_stream = res
 			_commit_change()
-			_set_preview_streams(null, music)
+			_set_preview_streams(null, music, null)
 			_refresh_current_list_item()
 		)
 
+func _populate_room_tone_details(tone: RoomTone) -> void:
+	_clear_details()
+	if not tone:
+		return
+
+	var vbox := _make_details_scroll()
+	_add_header(vbox, "Editing Room Tone: " + (tone.tag if not tone.tag.is_empty() else "[Unnamed]"))
+	_add_preview_controls(vbox, null, null, tone)
+
+	tag_field = _add_input_field(vbox, "Tag Name:", tone.tag, func(new_text: String):
+		tone.tag = new_text
+		_commit_change()
+		_refresh_current_list_item()
+	)
+	keyword_field = _add_input_field(vbox, "Keywords:", PackedStringArray_to_comma_string(tone.keywords), func(new_text: String):
+		tone.keywords = comma_string_to_packed(new_text)
+		_commit_change()
+		_refresh_current_list_item()
+	)
+	keyword_field.tooltip_text = KEYWORDS_TOOLTIP
+
+	_add_slider_field(vbox, "Volume (dB):", tone.volume_db, -50.0, 20.0, 0.5, func(val: float):
+		tone.volume_db = val
+		_commit_change()
+	)
+	_add_slider_field(vbox, "Pitch Scale:", tone.pitch_scale, 0.5, 2.0, 0.05, func(val: float):
+		tone.pitch_scale = val
+		_commit_change()
+	)
+
+	var stream_sep := HSeparator.new()
+	vbox.add_child(stream_sep)
+	_add_section_label(vbox, "Room Tone Stream")
+
+	_add_resource_picker(vbox, "Looping Stream:", tone.stream, func(res):
+		tone.stream = res
+		_commit_change()
+		_set_preview_streams(null, null, tone)
+		_refresh_current_list_item()
+	)
+
 # --- Preview Controls ---
-func _add_preview_controls(vbox: VBoxContainer, sfx: SFX, music: Music) -> void:
-	_set_preview_streams(sfx, music)
+func _add_preview_controls(vbox: VBoxContainer, sfx: SFX, music: Music, tone: RoomTone) -> void:
+	_set_preview_streams(sfx, music, tone)
 
 	var preview_hbox := HBoxContainer.new()
 	vbox.add_child(preview_hbox)
@@ -899,7 +984,7 @@ func _add_preview_controls(vbox: VBoxContainer, sfx: SFX, music: Music) -> void:
 	loop_btn.toggled.connect(func(pressed: bool): preview_loop = pressed)
 	preview_hbox.add_child(loop_btn)
 
-func _set_preview_streams(sfx: SFX, music: Music) -> void:
+func _set_preview_streams(sfx: SFX, music: Music, tone: RoomTone) -> void:
 	preview_sfx = sfx
 	preview_streams.clear()
 	preview_stream_index = 0
@@ -917,6 +1002,9 @@ func _set_preview_streams(sfx: SFX, music: Music) -> void:
 				preview_streams.append(music.loop_stream)
 			if music.end_stream:
 				preview_streams.append(music.end_stream)
+	elif tone:
+		if tone.stream:
+			preview_streams.append(tone.stream)
 
 func _play_preview(index: int) -> void:
 	_play_preview_internal(index, true)
@@ -936,21 +1024,21 @@ func _play_preview_internal(index: int, cancel_audition: bool) -> void:
 		preview_offset = randf_range(0.0, stream.get_length() - 0.5)
 
 	preview_player.stream = stream
-	var music_def := _current_music_def()
+	var audio_def := _current_audio_def()
 	if preview_sfx:
 		preview_player.volume_db = preview_sfx.volume_db
 		preview_player.pitch_scale = preview_sfx.pitch_scale + randf_range(-preview_sfx.pitch_randomness, preview_sfx.pitch_randomness)
 	else:
-		preview_player.volume_db = music_def.volume_db if music_def else 0.0
-		preview_player.pitch_scale = music_def.pitch_scale if music_def else 1.0
+		preview_player.volume_db = float(audio_def.get("volume_db")) if audio_def else 0.0
+		preview_player.pitch_scale = float(audio_def.get("pitch_scale")) if audio_def else 1.0
 
 	preview_player.play(preview_offset)
 	_reset_meter()
 
-func _current_music_def() -> Music:
-	if not audio_library or not _is_valid_library_index(current_selected_index, false):
+func _current_audio_def() -> Resource:
+	if not audio_library or not _is_valid_library_index(current_selected_index, active_tab):
 		return null
-	return audio_library.music_tracks[current_selected_index]
+	return _entries_for_tab(active_tab)[current_selected_index]
 
 func _step_preview(direction: int) -> void:
 	if preview_streams.is_empty():

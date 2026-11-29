@@ -3,12 +3,12 @@
 importer="wav"
 type="AudioStreamWAV"
 uid="uid://cdwjem3o2e2bp"
-path="res://.godot/imported/acoustic-kick.wav-7ea23b780a1a6ff3e127e846dbddf56d.sample"
+path="res://.godot/imported/acoustic-kick.wav-0f9312cd1668a765b75349966c0d02cf.sample"
 
 [deps]
 
-source_file="res://sounds/acoustic-kick.wav"
-dest_files=["res://.godot/imported/acoustic-kick.wav-7ea23b780a1a6ff3e127e846dbddf56d.sample"]
+source_file="res://audio/sfx/acoustic-kick.wav"
+dest_files=["res://.godot/imported/acoustic-kick.wav-0f9312cd1668a765b75349966c0d02cf.sample"]
 
 [params]
 

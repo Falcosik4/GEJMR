@@ -29,9 +29,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -230.0
-offset_top = -250.0
+offset_top = -272.0
 offset_right = 230.0
-offset_bottom = 250.0
+offset_bottom = 272.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -90,6 +90,24 @@ layout_mode = 2
 text = "Music"
 
 [node name="MUSIC" type="HSlider" parent="Panel/VBox/MusicRow" unique_id=386177171]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 1.0
+step = 0.01
+value = 1.0
+
+[node name="RoomToneRow" type="HBoxContainer" parent="Panel/VBox" unique_id=1046937526]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Panel/VBox/RoomToneRow" unique_id=1120248682]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+text = "Ambience"
+
+[node name="ROOM_TONE" type="HSlider" parent="Panel/VBox/RoomToneRow" unique_id=1191152774]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(220, 0)
 layout_mode = 2

@@ -36,6 +36,10 @@ window/stretch/aspect="expand"
 
 enabled=PackedStringArray("res://addons/audio_manager_editor/plugin.cfg")
 
+[global_group]
+
+player=""
+
 [gui]
 
 theme/custom="res://resources/ui_theme.tres"

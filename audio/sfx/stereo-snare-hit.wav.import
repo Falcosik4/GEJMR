@@ -3,12 +3,12 @@
 importer="wav"
 type="AudioStreamWAV"
 uid="uid://5q0xlrq1s4wf"
-path="res://.godot/imported/stereo-snare-hit.wav-8b97e8ecbecc6eeb5de6c36f80c1e10e.sample"
+path="res://.godot/imported/stereo-snare-hit.wav-6bbc4ed0a45007040f81222c9275662a.sample"
 
 [deps]
 
-source_file="res://sounds/stereo-snare-hit.wav"
-dest_files=["res://.godot/imported/stereo-snare-hit.wav-8b97e8ecbecc6eeb5de6c36f80c1e10e.sample"]
+source_file="res://audio/sfx/stereo-snare-hit.wav"
+dest_files=["res://.godot/imported/stereo-snare-hit.wav-6bbc4ed0a45007040f81222c9275662a.sample"]
 
 [params]
 

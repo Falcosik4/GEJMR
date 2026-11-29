@@ -7,6 +7,7 @@ signal back_pressed
 @onready var volume_slider: HSlider = %VOLUME
 @onready var sfx_slider: HSlider = %SFX
 @onready var music_slider: HSlider = %MUSIC
+@onready var room_tone_slider: HSlider = %ROOM_TONE
 @onready var fullscreen_check: CheckButton = %FULLSCREEN
 @onready var vsync_check: CheckButton = %VSYNC
 @onready var fps_option: OptionButton = %FPS_CAP
@@ -22,6 +23,7 @@ func _ready() -> void:
 	volume_slider.value_changed.connect(_on_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_changed)
 	music_slider.value_changed.connect(_on_music_changed)
+	room_tone_slider.value_changed.connect(_on_room_tone_changed)
 	fullscreen_check.toggled.connect(_on_fullscreen_toggled)
 	vsync_check.toggled.connect(_on_vsync_toggled)
 	fps_option.item_selected.connect(_on_fps_selected)
@@ -36,6 +38,7 @@ func _load_audio_values() -> void:
 	volume_slider.value = AudioManager.get_bus_volume_linear(AudioManager.master_bus)
 	sfx_slider.value = AudioManager.get_bus_volume_linear(AudioManager.sfx_bus)
 	music_slider.value = AudioManager.get_bus_volume_linear(AudioManager.bgm_bus)
+	room_tone_slider.value = AudioManager.get_bus_volume_linear(AudioManager.room_tone_bus)
 
 func _on_volume_changed(value: float) -> void:
 	AudioManager.set_bus_volume_linear(AudioManager.master_bus, value)
@@ -47,6 +50,10 @@ func _on_sfx_changed(value: float) -> void:
 
 func _on_music_changed(value: float) -> void:
 	AudioManager.set_bus_volume_linear(AudioManager.bgm_bus, value)
+	AudioManager.save_audio_settings()
+
+func _on_room_tone_changed(value: float) -> void:
+	AudioManager.set_bus_volume_linear(AudioManager.room_tone_bus, value)
 	AudioManager.save_audio_settings()
 
 # --- Video ---
@@ -116,6 +123,7 @@ func _on_reset_pressed() -> void:
 	volume_slider.value = Constants.DEFAULT_VOLUME
 	sfx_slider.value = Constants.DEFAULT_VOLUME
 	music_slider.value = Constants.DEFAULT_VOLUME
+	room_tone_slider.value = Constants.DEFAULT_VOLUME
 	_reset_video_controls()
 	_apply_video_settings()
 	AudioManager.save_audio_settings()
