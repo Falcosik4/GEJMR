@@ -4,127 +4,132 @@ extends Control
 
 signal back_pressed
 
-@onready var volume_slider: HSlider = %VOLUME
-@onready var sfx_slider: HSlider = %SFX
-@onready var music_slider: HSlider = %MUSIC
-@onready var room_tone_slider: HSlider = %ROOM_TONE
-@onready var fullscreen_check: CheckButton = %FULLSCREEN
-@onready var vsync_check: CheckButton = %VSYNC
-@onready var fps_option: OptionButton = %FPS_CAP
-@onready var reset_button: Button = %RESET
+const VIDEO_SECTION := "video"
+const KEY_FULLSCREEN := "fullscreen"
+const KEY_VSYNC := "vsync"
+const KEY_MAX_FPS := "max_fps"
+
+@onready var _audio_sliders: Dictionary[StringName, HSlider] = {
+	AudioManager.master_bus: %VOLUME,
+	AudioManager.sfx_bus: %SFX,
+	AudioManager.bgm_bus: %MUSIC,
+	AudioManager.room_tone_bus: %ROOM_TONE,
+}
+@onready var _fullscreen_check: CheckButton = %FULLSCREEN
+@onready var _vsync_check: CheckButton = %VSYNC
+@onready var _fps_option: OptionButton = %FPS_CAP
+@onready var _reset_button: Button = %RESET
+
+var _syncing_ui := false
 
 func _ready() -> void:
 	add_to_group(Constants.OVERLAY_PANEL_GROUP)
-
 	_populate_fps_options()
-	_load_audio_values()
-	_load_video_settings()
+	_connect_signals()
+	_refresh_settings()
+	hide()
 
-	volume_slider.value_changed.connect(_on_volume_changed)
-	sfx_slider.value_changed.connect(_on_sfx_changed)
-	music_slider.value_changed.connect(_on_music_changed)
-	room_tone_slider.value_changed.connect(_on_room_tone_changed)
-	fullscreen_check.toggled.connect(_on_fullscreen_toggled)
-	vsync_check.toggled.connect(_on_vsync_toggled)
-	fps_option.item_selected.connect(_on_fps_selected)
-	reset_button.pressed.connect(_on_reset_pressed)
+func _connect_signals() -> void:
+	for bus: StringName in _audio_sliders:
+		var slider := _audio_sliders[bus]
+		slider.value_changed.connect(_on_audio_slider_changed.bind(bus))
+
+	_fullscreen_check.toggled.connect(_on_video_setting_changed)
+	_vsync_check.toggled.connect(_on_video_setting_changed)
+	_fps_option.item_selected.connect(_on_video_setting_changed)
+	_reset_button.pressed.connect(_on_reset_pressed)
 	visibility_changed.connect(_on_visibility_changed)
 
-	hide()
+func _refresh_settings() -> void:
+	_syncing_ui = true
+	_load_audio_values()
+	_load_video_settings()
+	_syncing_ui = false
+	_apply_video_settings()
 
 # --- Audio ---
 
 func _load_audio_values() -> void:
-	volume_slider.value = AudioManager.get_bus_volume_linear(AudioManager.master_bus)
-	sfx_slider.value = AudioManager.get_bus_volume_linear(AudioManager.sfx_bus)
-	music_slider.value = AudioManager.get_bus_volume_linear(AudioManager.bgm_bus)
-	room_tone_slider.value = AudioManager.get_bus_volume_linear(AudioManager.room_tone_bus)
+	for bus: StringName in _audio_sliders:
+		_audio_sliders[bus].value = AudioManager.get_bus_volume_linear(bus)
 
-func _on_volume_changed(value: float) -> void:
-	AudioManager.set_bus_volume_linear(AudioManager.master_bus, value)
-	AudioManager.save_audio_settings()
-
-func _on_sfx_changed(value: float) -> void:
-	AudioManager.set_bus_volume_linear(AudioManager.sfx_bus, value)
-	AudioManager.save_audio_settings()
-
-func _on_music_changed(value: float) -> void:
-	AudioManager.set_bus_volume_linear(AudioManager.bgm_bus, value)
-	AudioManager.save_audio_settings()
-
-func _on_room_tone_changed(value: float) -> void:
-	AudioManager.set_bus_volume_linear(AudioManager.room_tone_bus, value)
+func _on_audio_slider_changed(value: float, bus: StringName) -> void:
+	if _syncing_ui:
+		return
+	AudioManager.set_bus_volume_linear(bus, value)
 	AudioManager.save_audio_settings()
 
 # --- Video ---
 
 func _populate_fps_options() -> void:
-	fps_option.clear()
-	for fps in Constants.FPS_OPTIONS:
-		fps_option.add_item("Uncapped" if fps == 0 else "%d FPS" % fps)
+	_fps_option.clear()
+	for fps: int in Constants.FPS_OPTIONS:
+		_fps_option.add_item("Uncapped" if fps == 0 else "%d FPS" % fps)
 
 func _load_video_settings() -> void:
 	var config := ConfigFile.new()
 	if config.load(Constants.VIDEO_SETTINGS_PATH) != OK:
-		_reset_video_controls()
-		_apply_video_settings()
+		_set_video_controls(
+			Constants.DEFAULT_FULLSCREEN,
+			Constants.DEFAULT_VSYNC,
+			Constants.DEFAULT_MAX_FPS
+		)
 		return
 
-	fullscreen_check.button_pressed = bool(config.get_value("video", "fullscreen", Constants.DEFAULT_FULLSCREEN))
-	vsync_check.button_pressed = bool(config.get_value("video", "vsync", Constants.DEFAULT_VSYNC))
-	_select_fps(int(config.get_value("video", "max_fps", Constants.DEFAULT_MAX_FPS)))
-	_apply_video_settings()
+	_set_video_controls(
+		bool(config.get_value(VIDEO_SECTION, KEY_FULLSCREEN, Constants.DEFAULT_FULLSCREEN)),
+		bool(config.get_value(VIDEO_SECTION, KEY_VSYNC, Constants.DEFAULT_VSYNC)),
+		int(config.get_value(VIDEO_SECTION, KEY_MAX_FPS, Constants.DEFAULT_MAX_FPS))
+	)
 
 func _save_video_settings() -> void:
 	var config := ConfigFile.new()
-	config.set_value("video", "fullscreen", fullscreen_check.button_pressed)
-	config.set_value("video", "vsync", vsync_check.button_pressed)
-	config.set_value("video", "max_fps", _selected_fps())
+	config.set_value(VIDEO_SECTION, KEY_FULLSCREEN, _fullscreen_check.button_pressed)
+	config.set_value(VIDEO_SECTION, KEY_VSYNC, _vsync_check.button_pressed)
+	config.set_value(VIDEO_SECTION, KEY_MAX_FPS, _selected_fps())
 	config.save(Constants.VIDEO_SETTINGS_PATH)
 
 func _apply_video_settings() -> void:
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen_check.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED)
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_check.button_pressed else DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_mode(
+		DisplayServer.WINDOW_MODE_FULLSCREEN if _fullscreen_check.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED
+	)
+	DisplayServer.window_set_vsync_mode(
+		DisplayServer.VSYNC_ENABLED if _vsync_check.button_pressed else DisplayServer.VSYNC_DISABLED
+	)
 	Engine.max_fps = _selected_fps()
 
-func _select_fps(fps: int) -> void:
-	var index := Constants.FPS_OPTIONS.find(fps)
-	fps_option.select(maxi(index, 0))
+func _set_video_controls(fullscreen: bool, vsync: bool, max_fps: int) -> void:
+	_fullscreen_check.button_pressed = fullscreen
+	_vsync_check.button_pressed = vsync
+	var index := Constants.FPS_OPTIONS.find(max_fps)
+	_fps_option.select(maxi(index, 0))
 
 func _selected_fps() -> int:
-	return Constants.FPS_OPTIONS[clampi(fps_option.selected, 0, Constants.FPS_OPTIONS.size() - 1)]
+	return Constants.FPS_OPTIONS[clampi(_fps_option.selected, 0, Constants.FPS_OPTIONS.size() - 1)]
 
-func _on_fullscreen_toggled(_pressed: bool) -> void:
-	_apply_video_settings()
-	_save_video_settings()
-
-func _on_vsync_toggled(_pressed: bool) -> void:
-	_apply_video_settings()
-	_save_video_settings()
-
-func _on_fps_selected(_index: int) -> void:
+func _on_video_setting_changed(_value: Variant) -> void:
+	if _syncing_ui:
+		return
 	_apply_video_settings()
 	_save_video_settings()
 
 # --- Reset / close ---
 
 func _on_visibility_changed() -> void:
-	if not visible:
-		return
-	_load_audio_values()
-	_load_video_settings()
-
-func _reset_video_controls() -> void:
-	fullscreen_check.button_pressed = Constants.DEFAULT_FULLSCREEN
-	vsync_check.button_pressed = Constants.DEFAULT_VSYNC
-	_select_fps(Constants.DEFAULT_MAX_FPS)
+	if visible:
+		_refresh_settings()
 
 func _on_reset_pressed() -> void:
-	volume_slider.value = Constants.DEFAULT_VOLUME
-	sfx_slider.value = Constants.DEFAULT_VOLUME
-	music_slider.value = Constants.DEFAULT_VOLUME
-	room_tone_slider.value = Constants.DEFAULT_VOLUME
-	_reset_video_controls()
+	_syncing_ui = true
+	for bus: StringName in _audio_sliders:
+		_audio_sliders[bus].value = Constants.DEFAULT_VOLUME
+	_set_video_controls(
+		Constants.DEFAULT_FULLSCREEN,
+		Constants.DEFAULT_VSYNC,
+		Constants.DEFAULT_MAX_FPS
+	)
+	_syncing_ui = false
+
 	_apply_video_settings()
 	AudioManager.save_audio_settings()
 	_save_video_settings()
