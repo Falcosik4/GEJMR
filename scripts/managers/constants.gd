@@ -14,9 +14,11 @@ const MAIN_MENU_SCENE: String = "res://scenes/main_menu.tscn"
 ## Default gameplay scene loaded by [code]GameManager.start_game()[/code].
 const MAIN_GAME_SCENE: String = "res://scenes/main.tscn"
 ## Audio demo scene opened with F10 in debug builds.
-const AUDIO_TEST_SCENE: String = "res://scenes/audio_test.tscn"
+const AUDIO_TEST_SCENE: String = "res://scenes/demo_scenes/audio_test.tscn"
 ## Shared pause menu instanced once by [code]GameManager[/code].
 const PAUSE_MENU_SCENE: String = "res://scenes/pause_menu.tscn"
+## Optional shader warmup/loading scene shown once before [code]MAIN_GAME_SCENE[/code].
+const SHADER_WARMUP_SCENE: String = "res://scenes/shader_warmup.tscn"
 
 # --- Resources ---
 

@@ -1,0 +1,152 @@
+[gd_scene format=3 uid="uid://duxq4iivnxp8s"]
+
+[ext_resource type="Script" path="res://scripts/shader_warmup.gd" id="1_script"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_warmup"]
+
+[sub_resource type="Sky" id="Sky_warmup"]
+sky_material = SubResource("ProceduralSkyMaterial_warmup")
+
+[sub_resource type="Environment" id="Environment_warmup"]
+background_mode = 1
+background_color = Color(0, 0, 0, 1)
+sky = SubResource("Sky_warmup")
+
+[sub_resource type="QuadMesh" id="QuadMesh_warmup"]
+size = Vector2(1.2, 1.2)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_warmup"]
+emission_shape = 0
+spread = 180.0
+initial_velocity_min = 0.2
+initial_velocity_max = 0.5
+gravity = Vector3(0, 0, 0)
+scale_min = 0.05
+scale_max = 0.1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_warmup_particle"]
+albedo_color = Color(1, 1, 1, 1)
+
+[sub_resource type="QuadMesh" id="QuadMesh_warmup_particle"]
+material = SubResource("StandardMaterial3D_warmup_particle")
+size = Vector2(0.1, 0.1)
+
+[node name="ShaderWarmup" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.05, 0.07, 1)
+
+[node name="WarmupViewportContainer" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = -8.0
+grow_vertical = 0
+mouse_filter = 2
+stretch = true
+
+[node name="WarmupViewport" type="SubViewport" parent="WarmupViewportContainer"]
+unique_name_in_owner = true
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+size = Vector2i(4, 4)
+render_target_update_mode = 4
+
+[node name="WarmupWorldEnvironment" type="WorldEnvironment" parent="WarmupViewportContainer/WarmupViewport"]
+unique_name_in_owner = true
+environment = SubResource("Environment_warmup")
+
+[node name="Camera3D" type="Camera3D" parent="WarmupViewportContainer/WarmupViewport"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2)
+current = true
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="WarmupViewportContainer/WarmupViewport"]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 0, 0)
+
+[node name="WarmupMesh" type="MeshInstance3D" parent="WarmupViewportContainer/WarmupViewport"]
+unique_name_in_owner = true
+visible = false
+mesh = SubResource("QuadMesh_warmup")
+
+[node name="WarmupParticles" type="GPUParticles3D" parent="WarmupViewportContainer/WarmupViewport"]
+unique_name_in_owner = true
+visible = false
+emitting = false
+amount = 8
+lifetime = 0.3
+one_shot = true
+explosiveness = 1.0
+process_material = SubResource("ParticleProcessMaterial_warmup")
+draw_pass_1 = SubResource("QuadMesh_warmup_particle")
+
+[node name="ManualSceneHost" type="Node3D" parent="WarmupViewportContainer/WarmupViewport"]
+unique_name_in_owner = true
+
+[node name="CanvasLayer" type="CanvasLayer" parent="WarmupViewportContainer/WarmupViewport"]
+
+[node name="WarmupCanvasItem" type="ColorRect" parent="WarmupViewportContainer/WarmupViewport/CanvasLayer"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(1, 1, 1, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Center"]
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="Center/VBox"]
+layout_mode = 2
+text = "Loading"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Preparing shaders..."
+horizontal_alignment = 1
+
+[node name="ProgressBar" type="ProgressBar" parent="Center/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+max_value = 100.0
+step = 0.1
+show_percentage = true
+
+[node name="DetailLabel" type="Label" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Scanning project resources"
+horizontal_alignment = 1
+autowrap_mode = 2

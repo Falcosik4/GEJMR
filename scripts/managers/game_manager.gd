@@ -15,6 +15,8 @@ var state: State = State.MENU
 ## The shared pause menu instance. Do not instance [code]pause_menu.tscn[/code] in game scenes.
 var pause_menu: CanvasLayer
 var _mouse_mode_before_pause: int = Input.MOUSE_MODE_VISIBLE
+var _shader_warmup_done: bool = false
+var _pending_game_scene_path: String = ""
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -48,8 +50,18 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Unpauses the tree, hides the pause menu and any overlay panels, changes
 ## state to [code]State.PLAYING[/code], then changes the current scene.
 ## An empty [code]scene_path[/code] loads [code]Constants.MAIN_GAME_SCENE[/code].
+## The first time the main game scene starts, the optional shader warmup scene
+## may be shown once to precompile shaders/materials before gameplay.
 func start_game(scene_path: String = "") -> void:
 	var path := scene_path if not scene_path.is_empty() else Constants.MAIN_GAME_SCENE
+	if _should_run_shader_warmup(path):
+		_shader_warmup_done = true
+		_pending_game_scene_path = path
+		_prepare_scene_change()
+		_set_state(State.MENU)
+		get_tree().change_scene_to_file(Constants.SHADER_WARMUP_SCENE)
+		return
+	_pending_game_scene_path = ""
 	_prepare_scene_change()
 	_set_state(State.PLAYING)
 	get_tree().change_scene_to_file(path)
@@ -101,6 +113,21 @@ func resume_game() -> void:
 ## Quits the game.
 func quit_game() -> void:
 	get_tree().quit()
+
+## Returns the target scene queued behind the optional shader warmup scene.
+func get_pending_game_scene_path() -> String:
+	return _pending_game_scene_path
+
+## Clears and returns the queued post-warmup scene path.
+func consume_pending_game_scene_path() -> String:
+	var path := _pending_game_scene_path
+	_pending_game_scene_path = ""
+	return path
+
+func _should_run_shader_warmup(target_path: String) -> bool:
+	return not _shader_warmup_done \
+		and target_path == Constants.MAIN_GAME_SCENE \
+		and ResourceLoader.exists(Constants.SHADER_WARMUP_SCENE)
 
 ## Returns the current [code]State[/code].
 func get_state() -> State:

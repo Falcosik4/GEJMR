@@ -151,6 +151,45 @@ through `AudioManager`; video values are stored in `user://video_settings.cfg`.
 The pause menu also has a Controls overlay in `scenes/help_panel.tscn` with
 placeholder text to replace.
 
+## Optional shader warmup
+
+`scenes/shader_warmup.tscn` is an optional loading-style screen that runs **once**
+before `Constants.MAIN_GAME_SCENE` when starting from `GameManager.start_game()`.
+It scans project resources for shaders/materials, then renders them sequentially
+in a tiny in-frustum viewport while showing a progress bar. This is mainly useful
+for WebGL exports where first-use shader compilation can cause stutter.
+
+### How it works
+
+- `GameManager.start_game()` routes the first main-game start through
+  `Constants.SHADER_WARMUP_SCENE`, then warmup hands off to the queued target.
+- The warmup scene scans `res://` for `.gdshader`, `.material`, `.tres`, `.res`,
+  `.tscn`, and `.scn` resources and inspects packed scenes for embedded
+  materials/shaders without instantiating them.
+- Each discovered item is shown for `warmup_frames_per_item` frames (default 2),
+  so rendering actually happens in the camera frustum.
+
+### Add / customize warmup items
+
+- Auto-scan covers most project shaders/materials, including embedded scene
+  materials.
+- For runtime-only or special cases, add resources to the warmup scene Inspector:
+  - `extra_resources`: `Shader`, `ShaderMaterial`, `Material`, etc.
+  - `extra_scenes`: `PackedScene`s instantiated inside the warmup viewport.
+- Adjust `warmup_frames_per_item` if a platform/browser needs more frames.
+
+### Disable or remove
+
+- **Disable quickly:** make `Constants.SHADER_WARMUP_SCENE` point to a missing
+  path, or remove/rename `scenes/shader_warmup.tscn`; `GameManager` only uses it
+  when the file exists.
+- **Remove completely:** delete `scenes/shader_warmup.tscn` and
+  `scripts/shader_warmup.gd`, remove `SHADER_WARMUP_SCENE` from
+  `scripts/managers/constants.gd`, and remove the warmup hook/fields from
+  `scripts/managers/game_manager.gd`.
+
+This warmup is intentionally not used for other scene transitions.
+
 ## Optional first-person controller
 
 The template ships with a reusable FPS controller copied in from the MSI Game
