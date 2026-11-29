@@ -7,15 +7,6 @@ enum State {
 	PAUSED, ## Gameplay is paused and the shared pause menu is visible.
 }
 
-## Scene loaded by [code]back_to_menu()[/code].
-const MAIN_MENU_SCENE: String = "res://scenes/main_menu.tscn"
-## Default scene loaded by [code]start_game()[/code].
-const MAIN_GAME_SCENE: String = "res://scenes/main.tscn"
-## Scene loaded by [code]open_audio_test()[/code] or [code]F10[/code].
-const AUDIO_TEST_SCENE: String = "res://scenes/audio_test.tscn"
-## Scene instanced once and reused as the shared pause menu.
-const PAUSE_MENU_SCENE: String = "res://scenes/pause_menu.tscn"
-
 ## Emitted after [code]state[/code] changes.
 signal state_changed(state: State)
 
@@ -28,12 +19,13 @@ var _mouse_mode_before_pause: int = Input.MOUSE_MODE_VISIBLE
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
-	pause_menu = load(PAUSE_MENU_SCENE).instantiate() as CanvasLayer
+	pause_menu = load(Constants.PAUSE_MENU_SCENE).instantiate() as CanvasLayer
 	pause_menu.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(pause_menu)
 	pause_menu.hide()
 
 func _unhandled_input(event: InputEvent) -> void:
+	# TODO: REMOVE ME OR USE ME FOR TESTING PURPOSES
 	if OS.is_debug_build():
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F10:
 			open_audio_test()
@@ -55,17 +47,18 @@ func _unhandled_input(event: InputEvent) -> void:
 ##
 ## Unpauses the tree, hides the pause menu and any overlay panels, changes
 ## state to [code]State.PLAYING[/code], then changes the current scene.
-## Defaults to [code]MAIN_GAME_SCENE[/code].
-func start_game(scene_path: String = MAIN_GAME_SCENE) -> void:
+## An empty [code]scene_path[/code] loads [code]Constants.MAIN_GAME_SCENE[/code].
+func start_game(scene_path: String = "") -> void:
+	var path := scene_path if not scene_path.is_empty() else Constants.MAIN_GAME_SCENE
 	_prepare_scene_change()
 	_set_state(State.PLAYING)
-	get_tree().change_scene_to_file(scene_path)
+	get_tree().change_scene_to_file(path)
 
-## Returns to [code]MAIN_MENU_SCENE[/code] and sets the state to [code]State.MENU[/code].
+## Returns to [code]Constants.MAIN_MENU_SCENE[/code] and sets the state to [code]State.MENU[/code].
 func back_to_menu() -> void:
 	_prepare_scene_change()
 	_set_state(State.MENU)
-	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	get_tree().change_scene_to_file(Constants.MAIN_MENU_SCENE)
 
 ## Reloads the current scene from its path to restart gameplay.
 ##
@@ -77,9 +70,9 @@ func restart_game() -> void:
 		return
 	start_game(current.scene_file_path)
 
-## Opens [code]AUDIO_TEST_SCENE[/code] through [code]start_game()[/code].
+## Opens [code]Constants.AUDIO_TEST_SCENE[/code] through [code]start_game()[/code].
 func open_audio_test() -> void:
-	start_game(AUDIO_TEST_SCENE)
+	start_game(Constants.AUDIO_TEST_SCENE)
 
 ## Pauses the tree, reveals the mouse cursor, and shows the shared pause menu.
 ##
@@ -120,14 +113,14 @@ func _prepare_scene_change() -> void:
 	_hide_all_overlays()
 
 func _hide_visible_overlay() -> bool:
-	for panel in get_tree().get_nodes_in_group("overlay_panel"):
+	for panel in get_tree().get_nodes_in_group(Constants.OVERLAY_PANEL_GROUP):
 		if panel is Control and panel.visible:
 			panel.hide()
 			return true
 	return false
 
 func _hide_all_overlays() -> void:
-	for panel in get_tree().get_nodes_in_group("overlay_panel"):
+	for panel in get_tree().get_nodes_in_group(Constants.OVERLAY_PANEL_GROUP):
 		if panel is Control:
 			panel.hide()
 

@@ -1,14 +1,6 @@
 extends Control
 
-## Path for video settings. Audio settings stay in AudioManager's own config.
-const VIDEO_SETTINGS_PATH: String = "user://video_settings.cfg"
-
-const DEFAULT_VOLUME: float = 1.0
-const DEFAULT_FULLSCREEN: bool = false
-const DEFAULT_VSYNC: bool = true
-const DEFAULT_MAX_FPS: int = 0
-
-const FPS_OPTIONS: Array[int] = [0, 30, 60, 120, 144]
+## Paths and defaults live in [code]Constants[/code]; audio settings stay in AudioManager's config.
 
 signal back_pressed
 
@@ -21,7 +13,7 @@ signal back_pressed
 @onready var reset_button: Button = %RESET
 
 func _ready() -> void:
-	add_to_group("overlay_panel")
+	add_to_group(Constants.OVERLAY_PANEL_GROUP)
 
 	_populate_fps_options()
 	_load_audio_values()
@@ -61,19 +53,19 @@ func _on_music_changed(value: float) -> void:
 
 func _populate_fps_options() -> void:
 	fps_option.clear()
-	for fps in FPS_OPTIONS:
+	for fps in Constants.FPS_OPTIONS:
 		fps_option.add_item("Uncapped" if fps == 0 else "%d FPS" % fps)
 
 func _load_video_settings() -> void:
 	var config := ConfigFile.new()
-	if config.load(VIDEO_SETTINGS_PATH) != OK:
+	if config.load(Constants.VIDEO_SETTINGS_PATH) != OK:
 		_reset_video_controls()
 		_apply_video_settings()
 		return
 
-	fullscreen_check.button_pressed = bool(config.get_value("video", "fullscreen", DEFAULT_FULLSCREEN))
-	vsync_check.button_pressed = bool(config.get_value("video", "vsync", DEFAULT_VSYNC))
-	_select_fps(int(config.get_value("video", "max_fps", DEFAULT_MAX_FPS)))
+	fullscreen_check.button_pressed = bool(config.get_value("video", "fullscreen", Constants.DEFAULT_FULLSCREEN))
+	vsync_check.button_pressed = bool(config.get_value("video", "vsync", Constants.DEFAULT_VSYNC))
+	_select_fps(int(config.get_value("video", "max_fps", Constants.DEFAULT_MAX_FPS)))
 	_apply_video_settings()
 
 func _save_video_settings() -> void:
@@ -81,7 +73,7 @@ func _save_video_settings() -> void:
 	config.set_value("video", "fullscreen", fullscreen_check.button_pressed)
 	config.set_value("video", "vsync", vsync_check.button_pressed)
 	config.set_value("video", "max_fps", _selected_fps())
-	config.save(VIDEO_SETTINGS_PATH)
+	config.save(Constants.VIDEO_SETTINGS_PATH)
 
 func _apply_video_settings() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen_check.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED)
@@ -89,11 +81,11 @@ func _apply_video_settings() -> void:
 	Engine.max_fps = _selected_fps()
 
 func _select_fps(fps: int) -> void:
-	var index := FPS_OPTIONS.find(fps)
+	var index := Constants.FPS_OPTIONS.find(fps)
 	fps_option.select(maxi(index, 0))
 
 func _selected_fps() -> int:
-	return FPS_OPTIONS[clampi(fps_option.selected, 0, FPS_OPTIONS.size() - 1)]
+	return Constants.FPS_OPTIONS[clampi(fps_option.selected, 0, Constants.FPS_OPTIONS.size() - 1)]
 
 func _on_fullscreen_toggled(_pressed: bool) -> void:
 	_apply_video_settings()
@@ -116,14 +108,14 @@ func _on_visibility_changed() -> void:
 	_load_video_settings()
 
 func _reset_video_controls() -> void:
-	fullscreen_check.button_pressed = DEFAULT_FULLSCREEN
-	vsync_check.button_pressed = DEFAULT_VSYNC
-	_select_fps(DEFAULT_MAX_FPS)
+	fullscreen_check.button_pressed = Constants.DEFAULT_FULLSCREEN
+	vsync_check.button_pressed = Constants.DEFAULT_VSYNC
+	_select_fps(Constants.DEFAULT_MAX_FPS)
 
 func _on_reset_pressed() -> void:
-	volume_slider.value = DEFAULT_VOLUME
-	sfx_slider.value = DEFAULT_VOLUME
-	music_slider.value = DEFAULT_VOLUME
+	volume_slider.value = Constants.DEFAULT_VOLUME
+	sfx_slider.value = Constants.DEFAULT_VOLUME
+	music_slider.value = Constants.DEFAULT_VOLUME
 	_reset_video_controls()
 	_apply_video_settings()
 	AudioManager.save_audio_settings()

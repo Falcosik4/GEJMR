@@ -1,8 +1,5 @@
 extends Node
 
-## Path to the saved bus-volume settings file.
-const AUDIO_SETTINGS_PATH: String = "user://audio_settings.cfg"
-
 ## Stages of a looping music track.
 enum BgmPhase {
 	NONE, ## No background music is active.
@@ -28,7 +25,7 @@ signal bgm_phase_changed(tag: String, phase: BgmPhase)
 ## Emitted after a bus volume changes; [code]linear[/code] is in the 0.0 to 1.0 range.
 signal bus_volume_changed(bus_name: String, linear: float)
 
-## Tagged SFX and music definitions. Falls back to [code]res://resources/audio_library.tres[/code] when unset.
+## Tagged SFX and music definitions. Falls back to [code]Constants.AUDIO_LIBRARY_PATH[/code] when unset.
 @export var audio_library: AudioLibrary
 
 @export_category("Audio Buses")
@@ -55,7 +52,7 @@ var bgm_is_paused: bool = false
 
 func _ready() -> void:
 	if not audio_library:
-		var fallback_path := "res://resources/audio_library.tres"
+		var fallback_path := Constants.AUDIO_LIBRARY_PATH
 		if ResourceLoader.exists(fallback_path):
 			audio_library = load(fallback_path) as AudioLibrary
 		else:
@@ -564,7 +561,7 @@ func get_bus_volume_linear(bus_name: String) -> float:
 
 	return db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
 
-## Saves the configured master, SFX, and Music bus volumes to [code]AUDIO_SETTINGS_PATH[/code].
+## Saves the configured master, SFX, and Music bus volumes to [code]Constants.AUDIO_SETTINGS_PATH[/code].
 ##
 ## Buses that do not exist in the current layout are skipped. Call this from
 ## settings UI handlers after changing a volume.
@@ -573,14 +570,14 @@ func save_audio_settings() -> void:
 	for bus_name in [master_bus, sfx_bus, bgm_bus]:
 		if AudioServer.get_bus_index(bus_name) != -1:
 			config.set_value("volumes", bus_name, get_bus_volume_linear(bus_name))
-	config.save(AUDIO_SETTINGS_PATH)
+	config.save(Constants.AUDIO_SETTINGS_PATH)
 
-## Loads saved bus volumes from [code]AUDIO_SETTINGS_PATH[/code].
+## Loads saved bus volumes from [code]Constants.AUDIO_SETTINGS_PATH[/code].
 ##
 ## Called automatically on ready. Missing or invalid files are ignored.
 func load_audio_settings() -> void:
 	var config := ConfigFile.new()
-	if config.load(AUDIO_SETTINGS_PATH) != OK:
+	if config.load(Constants.AUDIO_SETTINGS_PATH) != OK:
 		return
 	for bus_name in config.get_section_keys("volumes"):
 		set_bus_volume_linear(bus_name, float(config.get_value("volumes", bus_name, 1.0)))

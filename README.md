@@ -13,12 +13,15 @@ implementation details.
 
 | Autoload | Source | Responsibility |
 | --- | --- | --- |
+| `EventBus` | `scripts/managers/event_bus.gd` | Typed global gameplay signals. No state and no logic. |
+| `Constants` | `scripts/managers/constants.gd` | Shared scene/resource paths, config paths, settings defaults, and group names. |
 | `AudioManager` | `scenes/audio_manager.tscn` → `scripts/audio_manager.gd` | Tagged SFX playback, positional SFX, crossfading BGM, bus volumes, and settings persistence. Contains no UI. |
 | `GameManager` | `scripts/game_manager.gd` | Menu/play/pause state, global shortcuts, scene transitions, and the shared pause menu. |
 | `Debug` | `scenes/debug_overlay.tscn` → `scripts/debug.gd` | Debug-build-only overlay with extensible stat lines. Toggle with the `debug_toggle` input action. |
 
-All three are registered in `project.godot` under `[autoload]` and are available
-from any script without `preload()` or `instance()`.
+All five are registered in `project.godot` under `[autoload]` and are available
+from any script without `preload()` or `instance()`. `EventBus` and `Constants`
+come first so the other managers can use them during `_ready()`.
 
 ### GameManager API
 
@@ -38,7 +41,7 @@ from any script without `preload()` or `instance()`.
 
 | Member | Use |
 | --- | --- |
-| `audio_library` | Library used for tag lookups. Falls back to `res://resources/audio_library.tres`. |
+| `audio_library` | Library used for tag lookups. Falls back to `Constants.AUDIO_LIBRARY_PATH` (`res://resources/audio_library.tres`). |
 | `master_bus` / `sfx_bus` / `bgm_bus` | Bus names used for master volume, SFX and BGM. Defaults to `Master`, `SFX` and `Music`. |
 | `play_sfx(tag)` | Plays a non-positional SFX and returns its player. |
 | `play_sfx_at_2d(tag, Node2D or Vector2)` | Plays a 2D positional SFX. |
@@ -49,7 +52,7 @@ from any script without `preload()` or `instance()`.
 | `pause_bgm()` / `resume_bgm()` | Pauses or resumes music without stopping it. |
 | `get_current_bgm_tag()` / `get_bgm_phase()` / `is_bgm_playing()` / `is_bgm_paused()` | Inspect BGM state. `BgmPhase` is `NONE`, `INTRO`, `LOOP`, or `END`. |
 | `set_bus_volume_linear(bus, value)` / `get_bus_volume_linear(bus)` | Convert between 0.0–1.0 slider values and bus dB. |
-| `save_audio_settings()` / `load_audio_settings()` | Write/read `user://audio_settings.cfg`. Loading also happens automatically on ready. |
+| `save_audio_settings()` / `load_audio_settings()` | Write/read `Constants.AUDIO_SETTINGS_PATH` (`user://audio_settings.cfg`). Loading also happens automatically on ready. |
 | `sfx_played`, `sfx_stopped`, `bgm_started`, `bgm_stopped`, `bgm_paused`, `bgm_resumed`, `bgm_phase_changed`, `bus_volume_changed` | Signals for UI or gameplay reactions. |
 
 Quick examples:
@@ -91,6 +94,44 @@ Built-in lines cover FPS, game state, current scene, BGM, and active SFX count.
 To add another built-in line, add one `add_provider()` call in
 `scripts/debug.gd`.
 
+## Event bus
+
+`EventBus` is a signal-only autoload. It holds no state and implements no
+logic, so a gameplay object can announce something without knowing which other
+objects care:
+
+```gdscript
+# enemy.gd
+func die() -> void:
+	EventBus.player_died.emit(self)
+	queue_free()
+
+# hud.gd
+func _ready() -> void:
+	EventBus.score_changed.connect(_on_score_changed)
+
+func _on_score_changed(score: int) -> void:
+	score_label.text = str(score)
+```
+
+The template ships with five starter signals — `player_died`, `health_changed`,
+`score_changed`, `item_collected`, and `level_completed` — that you should
+replace or extend in `scripts/managers/event_bus.gd`.
+
+Keep a signal on its owner when one exists: game-flow changes belong on
+`GameManager.state_changed`, audio changes on `AudioManager.bus_volume_changed`,
+and so on. Use `EventBus` for gameplay events that cross systems or have no
+single owner. Signals emit synchronously; connect listeners in `_ready()` and
+use `CONNECT_DEFERRED` if an emit can free a listening node mid-signal.
+
+## Constants
+
+`Constants` holds values the codebase agrees on: scene and resource paths,
+config paths, settings defaults, and the overlay panel group name. Read them
+from any script as `Constants.MAIN_GAME_SCENE`. Values meant to be tuned per
+game stay as `@export` properties on their manager (for example, the
+`AudioManager` bus names).
+
 ## Settings panel
 
 `scenes/settings_panel.tscn` is shared by the main menu and the pause menu. It
@@ -129,7 +170,9 @@ settings panel reads those exported names automatically.
 - [ ] Replace the sample files in `sounds/` and rebuild `resources/audio_library.tres` with your own unique tags.
 - [ ] Update or remove demo tags (`wow`, `fart`, `stone`, `amen`, `bm`) and the `F10` audio test scene if you do not need them.
 - [ ] Verify `Master`, `SFX` and `Music` buses exist and match `AudioManager.master_bus` / `sfx_bus` / `bgm_bus`.
-- [ ] Confirm `AudioManager`, `GameManager` and `Debug` are enabled in **Project Settings → Autoload**.
+- [ ] Confirm `EventBus`, `Constants`, `AudioManager`, `GameManager` and `Debug` are enabled in **Project Settings → Autoload**, with `EventBus` and `Constants` first.
+- [ ] Replace or remove the starter signals in `scripts/managers/event_bus.gd` and point your UI/gameplay at the events you need.
+- [ ] Update `Constants` paths and defaults if you rename scenes, resources, or settings files.
 - [ ] Confirm `Audio Manager Editor` is enabled in **Project Settings → Plugins**.
 - [ ] Wire your UI callbacks to `GameManager.start_game()`, `pause_game()`, `resume_game()`, `back_to_menu()`, `restart_game()`, and `quit_game()`.
 - [ ] Test: menu → Play, `Esc` pause/resume, Settings sliders, `F10`, Back to Menu and volume persistence after restarting the project.

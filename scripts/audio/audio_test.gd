@@ -8,7 +8,7 @@ func _ready() -> void:
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
 	get_tree().create_timer(randi_range(1, 3)).timeout.connect(fart)
-	AudioManager.audio_library = load("res://resources/audio_library.tres")
+	AudioManager.audio_library = load(Constants.AUDIO_LIBRARY_PATH)
 	AudioManager.play_sfx("wow")
 	AudioManager.play_bgm("amen", 0.0)
 	animation_player.play("moving player")

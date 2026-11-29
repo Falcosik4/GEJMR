@@ -5,7 +5,7 @@ extends Control
 signal back_pressed
 
 func _ready() -> void:
-	add_to_group("overlay_panel")
+	add_to_group(Constants.OVERLAY_PANEL_GROUP)
 	hide()
 
 func _on_back_pressed() -> void:

@@ -1,10 +1,6 @@
 extends CanvasLayer
 
-## Debug-build-only overlay. Toggle it with the `debug_toggle` input action.
-## Add the action in Project Settings -> Input Map; it is intentionally not
-## predefined by the template.
-
-const REFRESH_INTERVAL: float = 0.25
+## Debug-build-only overlay. Toggle it with the `debug_toggle` input action [F3].
 
 var _providers: Dictionary = {}
 var _custom_stats: Dictionary = {}
@@ -36,7 +32,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_elapsed += delta
-	if _elapsed >= REFRESH_INTERVAL:
+	if _elapsed >= Constants.REFRESH_INTERVAL:
 		_elapsed = 0.0
 		_refresh()
 
