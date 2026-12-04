@@ -17,6 +17,7 @@ const SKIP_DIR_NAMES: Array[String] = [".git", ".godot", ".import"]
 
 var _items: Array[Dictionary] = []
 var _seen_keys: Dictionary = {}
+var _scene_mute_states: Array[bool] = []
 
 @onready var _status_label: Label = %StatusLabel
 @onready var _detail_label: Label = %DetailLabel
@@ -33,6 +34,7 @@ func _ready() -> void:
 	_detail_label.text = "Scanning project resources"
 	_progress_bar.value = 0.0
 	_warmup_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_mute_all_audio_buses()
 	await get_tree().process_frame
 	await _run_warmup()
 
@@ -64,6 +66,7 @@ func _wait_warmup_frames() -> void:
 		await RenderingServer.frame_post_draw
 
 func _finish() -> void:
+	_restore_audio_buses()
 	var target := _resolve_target_scene()
 	if target.is_empty() or not ResourceLoader.exists(target):
 		push_error("ShaderWarmup: no valid target scene to load.")
@@ -268,6 +271,7 @@ func _apply_item(item: Dictionary) -> void:
 		return
 	if kind == "packed_scene" and resource is PackedScene:
 		var instance := (resource as PackedScene).instantiate()
+		_mute_audio_players(instance)
 		%ManualSceneHost.add_child(instance)
 		return
 	if resource is Shader:
@@ -367,6 +371,34 @@ func _ensure_environment() -> void:
 		_world_environment.environment = Environment.new()
 	if _world_environment.environment.sky == null:
 		_world_environment.environment.sky = Sky.new()
+
+func _mute_all_audio_buses() -> void:
+	_scene_mute_states.clear()
+	for bus_idx: int in range(AudioServer.bus_count):
+		_scene_mute_states.append(AudioServer.is_bus_mute(bus_idx))
+		AudioServer.set_bus_mute(bus_idx, true)
+
+func _restore_audio_buses() -> void:
+	for bus_idx: int in range(mini(AudioServer.bus_count, _scene_mute_states.size())):
+		AudioServer.set_bus_mute(bus_idx, _scene_mute_states[bus_idx])
+	_scene_mute_states.clear()
+
+func _mute_audio_players(root: Node) -> void:
+	for node: Node in _all_nodes(root):
+		if node is AudioStreamPlayer or node is AudioStreamPlayer2D or node is AudioStreamPlayer3D:
+			if node.has_method("set_stream"):
+				node.call("set_stream", null)
+			if node.has_method("stop"):
+				node.call("stop")
+		if node is AudioListener3D:
+			continue
+
+func _all_nodes(root: Node) -> Array[Node]:
+	var nodes: Array[Node] = []
+	nodes.append(root)
+	for child: Node in root.get_children():
+		nodes.append_array(_all_nodes(child))
+	return nodes
 
 func _detect_shader_type(shader: Shader) -> String:
 	var code := shader.code

@@ -168,6 +168,10 @@ for WebGL exports where first-use shader compilation can cause stutter.
   materials/shaders without instantiating them.
 - Each discovered item is shown for `warmup_frames_per_item` frames (default 2),
   so rendering actually happens in the camera frustum.
+- To the player the screen stays quiet and visual-free: the tiny render viewport
+  is fully transparent and all audio buses are muted while warmup runs, then the
+  previous bus mute states are restored before gameplay starts. Audio players in
+  `extra_scenes` are also stopped/cleared as they are instanced.
 
 ### Add / customize warmup items
 
