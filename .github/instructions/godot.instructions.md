@@ -3,7 +3,7 @@ applyTo: "**/*.gd,**/*/gd.uid,**/*.tscn,**/*.tres"
 ---
 
 ## Basic rules
-- When reading/writing files on the system, never reach out from the repository directory. In all filepaths described below, the root folder represents the repository's root folder, not the system root folder, so i.e. /docs/godot/ is in fact (repository root folder)/docs/godot.
+- When reading/writing files on the system, never reach out from the repository directory. In all filepaths described below, the root folder represents the repository's root folder, not the system root folder, so i.e. /docs/godot/ is in fact (repository root folder)/docs/godot. 
 
 ## Documentation
 - For Godot documentation and coding naming convention, there is an offline Godot documentation in /docs/godot folder. If there is no such folder, please use https://docs.godotengine.org/ instead
@@ -25,8 +25,7 @@ applyTo: "**/*.gd,**/*/gd.uid,**/*.tscn,**/*.tres"
 - *project.godot* includes project settings for the game project.
 
 ## Useful commands
-- Command for starting the engine: `godot`. If the command is not found, inform the programmer that the godot alias is missing.
-- Command for checking the engine's version: `godot --version`
+- The command for starting the engine with proper path should be included in /docs/path_to_godot.txt file. If the file is not present, inform the programmer that the path_to_godot.txt file is missing.
 
 ## Production hints
 - When asked about implementing a feature, try finding the corresponding feature name in game design documentation. If you find a matching part in the documentation, compare it with user's description and ask them, if they want to use the scheme described in the design documents. If yes, include the information from the design document in your planning process. If the user doesn't want it to be used, then follow user's description.

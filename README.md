@@ -223,6 +223,7 @@ same names):
 | `move_back` | S |
 | `jump` | Space |
 | `run` | Shift |
+| `dash` | Q |
 | `zoom` | Right Mouse Button (optional) |
 
 `interact` (E / left mouse) is already defined. Do not add `escape` or
@@ -234,6 +235,10 @@ missing `zoom` action simply disables FOV zoom.
 
 Tune movement in the Inspector: `speed`, `run_multiplier`,
 `ground_acceleration`, `ground_deceleration`, `air_control` and `sprint_ramp`.
+Dash defaults to 15 units/second for 0.75 seconds, traveling in the direction
+the player faces; tune `dash_speed` and `dash_duration` in the Inspector. Player
+controls are locked during a dash, while the pause/menu shortcut, gravity and
+collision handling remain active.
 Jump feel has `jump_force`, `coyote_time` and `jump_buffer_time`. Camera polish
 is under `Head Bob` and `Polish`: `headbob_enabled`, `headbob_frequency`,
 `headbob_vertical`, `headbob_lateral`, `headbob_roll`, `headbob_blend_time`,

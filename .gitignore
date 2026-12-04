@@ -11,6 +11,9 @@ export.cfg
 export_credentials.cfg
 *.tmp
 
+#Testing scenes
+**/[tT]est*.tscn
+
 # Imported translations (automatically generated from CSV files)
 *.translation
 

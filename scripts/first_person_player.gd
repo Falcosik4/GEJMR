@@ -44,6 +44,17 @@ signal landed(impact_speed: float)
 ## How quickly the current top speed ramps up or down when sprinting. Zero snaps instantly.
 @export var sprint_ramp: float = 12.0
 
+@export_category("Dash")
+## Allow dashing. The dash is a short burst of speed in the current forward direction.
+@export var can_dash: bool = true
+## Horizontal speed used while dashing, in units per second.
+@export var dash_speed: float = 15.0
+## Duration of a dash in seconds.
+@export var dash_duration: float = 0.75
+var is_dashing: bool = false
+var _dash_time_remaining: float = 0.0
+var _dash_direction: Vector3 = Vector3.ZERO
+
 @export_category("Jump")
 ## Allow jumping.
 @export var can_jump: bool = true
@@ -143,6 +154,7 @@ var _step_distance: float = 0.0
 
 
 func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	set_process_input(receives_input)
 
 	add_to_group("player")
@@ -177,27 +189,38 @@ func _physics_process(delta: float) -> void:
 	if crosshair:
 		crosshair.visible = can_interact
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or not can_move or not playing:
+	if not can_move or not playing or (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not is_dashing):
 		_mouse_motion = Vector2.ZERO
 		return
 
-	# Move camera first so the interaction raycast uses the new orientation.
-	move_camera(delta)
+	if is_dashing:
+		_mouse_motion = Vector2.ZERO
+	else:
+		# Move camera first so the interaction raycast uses the new orientation.
+		move_camera(delta)
 
-	if interact_ray_cast_3d:
-		interact_ray_cast_3d.force_raycast_update()
-	if can_interact:
-		check_interactions()
+		if interact_ray_cast_3d:
+			interact_ray_cast_3d.force_raycast_update()
+		if can_interact:
+			check_interactions()
 
 	_update_timers(delta)
 	add_gravity(delta)
-	_do_jump()
 
-	var input_dir := _read_move_input()
-	_update_target_speed(delta)
-	_do_movement(input_dir, delta)
+	if is_dashing:
+		_do_dash_movement()
+	else:
+		_do_jump()
+		var input_dir := _read_move_input()
+		_update_target_speed(delta)
+		_do_movement(input_dir, delta)
 
 	move_and_slide()
+
+	if is_dashing:
+		_dash_time_remaining = maxf(_dash_time_remaining - delta, 0.0)
+		if _dash_time_remaining == 0.0:
+			is_dashing = false
 
 	_update_landing(delta)
 	_update_headbob(delta)
@@ -213,6 +236,9 @@ func _input(event: InputEvent) -> void:
 	if not receives_input or not _is_active():
 		return
 
+	if is_dashing:
+		return
+
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_motion = -event.relative * camera_sensitivty
 
@@ -220,6 +246,10 @@ func _input(event: InputEvent) -> void:
 	if ignore_game_manager_state and GameManager.get_state() == GameManager.State.MENU and event.is_action_pressed("ui_cancel"):
 		show_mouse(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
 		get_viewport().set_input_as_handled()
+
+	if can_dash and InputMap.has_action("dash") and event.is_action_pressed("dash"):
+		_start_dash()
+		return
 
 	if ignore_game_manager_state and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		show_mouse(false)
@@ -337,7 +367,7 @@ func _update_fov(delta: float) -> void:
 		return
 
 	var target := camera_zoom_fov if is_zoomed_in else camera_original_fov
-	if can_run and not is_zoomed_in and _action_pressed("run"):
+	if not is_dashing and can_run and not is_zoomed_in and _action_pressed("run"):
 		target += sprint_fov_kick * clampf(_current_speed / maxf(speed, 0.001), 0.0, 2.0)
 
 	var t := 1.0 - exp(-maxf(fov_smoothing, 0.001) * delta)
@@ -399,6 +429,25 @@ func _do_movement(input_dir: Vector2, delta: float) -> void:
 
 	velocity.x = move_toward(velocity.x, target_horizontal.x, maxf(rate, 0.0) * delta)
 	velocity.z = move_toward(velocity.z, target_horizontal.z, maxf(rate, 0.0) * delta)
+
+
+func _start_dash() -> void:
+	if not can_move or dash_duration <= 0.0 or dash_speed <= 0.0:
+		return
+
+	is_dashing = true
+	_dash_time_remaining = dash_duration
+	_dash_direction = -global_transform.basis.z
+	_dash_direction.y = 0.0
+	_dash_direction = _dash_direction.normalized()
+	_mouse_motion = Vector2.ZERO
+	_jump_buffer_timer = 0.0
+	zoom_camera(false)
+
+
+func _do_dash_movement() -> void:
+	velocity.x = _dash_direction.x * dash_speed
+	velocity.z = _dash_direction.z * dash_speed
 
 
 func _is_active() -> bool:
